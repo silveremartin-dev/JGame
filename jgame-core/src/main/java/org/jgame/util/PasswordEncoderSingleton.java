@@ -25,6 +25,7 @@ package org.jgame.util;
 
 import org.mindrot.jbcrypt.BCrypt;
 
+import java.nio.charset.StandardCharsets;
 import java.util.logging.Logger;
 
 /**
@@ -68,10 +69,9 @@ public final class PasswordEncoderSingleton {
     private static final int MIN_PASSWORD_LENGTH = 8;
 
     /**
-     * Maximum password length to prevent DoS attacks.
-     * BCrypt has a 72-byte limit, but we use 100 for user convenience.
+     * Maximum password length in UTF-8 bytes (BCrypt hard limit is 72 bytes).
      */
-    private static final int MAX_PASSWORD_LENGTH = 100;
+    private static final int MAX_PASSWORD_BYTES = 72;
 
     // Prevent instantiation
     private PasswordEncoderSingleton() {
@@ -116,6 +116,10 @@ public final class PasswordEncoderSingleton {
             throw new IllegalArgumentException("Hashed password cannot be null or empty");
         }
 
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            return false;
+        }
+
         try {
             boolean result = BCrypt.checkpw(password, hashedPassword);
             LOGGER.fine("Password verification: " + (result ? "SUCCESS" : "FAILED"));
@@ -143,9 +147,9 @@ public final class PasswordEncoderSingleton {
             throw new IllegalArgumentException(
                     "Password must be at least " + MIN_PASSWORD_LENGTH + " characters");
         }
-        if (password.length() > MAX_PASSWORD_LENGTH) {
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
             throw new IllegalArgumentException(
-                    "Password must not exceed " + MAX_PASSWORD_LENGTH + " characters");
+                    "Password must not exceed " + MAX_PASSWORD_BYTES + " bytes");
         }
     }
 

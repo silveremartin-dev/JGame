@@ -49,10 +49,10 @@ public final class I18n {
     private static final String BUNDLE_NAME = "i18n.messages";
 
     /** Current locale */
-    private static Locale currentLocale = Locale.getDefault();
+    private static volatile Locale currentLocale = Locale.getDefault();
 
     /** Current resource bundle */
-    private static ResourceBundle resourceBundle = ResourceBundle.getBundle(BUNDLE_NAME, currentLocale);
+    private static volatile ResourceBundle resourceBundle = ResourceBundle.getBundle(BUNDLE_NAME, currentLocale);
 
     /**
      * Private constructor to prevent instantiation.
@@ -68,6 +68,9 @@ public final class I18n {
      * @return the localized string, or the key itself if not found
      */
     public static String get(String key) {
+        if (key == null) {
+            return "!null!";
+        }
         try {
             return resourceBundle.getString(key);
         } catch (MissingResourceException e) {
@@ -92,7 +95,7 @@ public final class I18n {
      *
      * @param locale the new locale
      */
-    public static void setLocale(Locale locale) {
+    public static synchronized void setLocale(Locale locale) {
         if (locale == null) {
             throw new IllegalArgumentException("Locale cannot be null");
         }
@@ -125,6 +128,9 @@ public final class I18n {
      * @return true if the key exists, false otherwise
      */
     public static boolean hasKey(String key) {
+        if (key == null) {
+            return false;
+        }
         try {
             resourceBundle.getString(key);
             return true;

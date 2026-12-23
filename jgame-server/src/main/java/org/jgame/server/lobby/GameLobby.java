@@ -43,8 +43,8 @@ public class GameLobby {
     private final int maxPlayers;
     private final Set<String> players;
     private final Instant createdAt;
-    private LobbyState state;
-    private String password; // Optional password protection
+    private volatile LobbyState state;
+    private volatile String password; // Optional password protection
 
     public enum LobbyState {
         WAITING, STARTING, IN_PROGRESS, FINISHED
@@ -112,7 +112,7 @@ public class GameLobby {
         return password.equals(input);
     }
 
-    public boolean addPlayer(String userId) {
+    public synchronized boolean addPlayer(String userId) {
         if (state != LobbyState.WAITING)
             return false;
         if (players.size() >= maxPlayers)
@@ -120,7 +120,7 @@ public class GameLobby {
         return players.add(userId);
     }
 
-    public boolean removePlayer(String userId) {
+    public synchronized boolean removePlayer(String userId) {
         return players.remove(userId);
     }
 
@@ -128,11 +128,11 @@ public class GameLobby {
         return players.size() >= maxPlayers;
     }
 
-    public boolean canStart() {
+    public synchronized boolean canStart() {
         return state == LobbyState.WAITING && players.size() >= 2;
     }
 
-    public void start() {
+    public synchronized void start() {
         if (canStart()) {
             state = LobbyState.STARTING;
         }

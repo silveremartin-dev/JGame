@@ -93,6 +93,9 @@ public class GooseRules extends AbstractBoardGame {
             throw new IllegalStateException("Need at least 2 players");
         }
         gameStarted = true;
+        gameFinished = false;
+        winner = null;
+        lastDiceRoll = null;
         turnNumber = 1;
         turnIndex = 0;
 
@@ -177,8 +180,8 @@ public class GooseRules extends AbstractBoardGame {
         if (gameFinished)
             return;
 
-        // Safety check for empty players
-        if (getPlayers().isEmpty())
+        // Safety check for empty players or uninitialized game
+        if (getPlayers().isEmpty() || inGameState == null || playerPositions == null)
             return;
 
         if (inGameState[turnIndex] == WINNER) {
@@ -193,6 +196,7 @@ public class GooseRules extends AbstractBoardGame {
 
             int currentPos = playerPositions[turnIndex];
             int newPos = currentPos + diceSum;
+            boolean bouncingBack = false;
 
             // Handle first turn special rules
             if (turnNumber == 1 && currentPos == 1) {
@@ -202,10 +206,11 @@ public class GooseRules extends AbstractBoardGame {
             // Handle overshoot (bounce back from 63)
             if (newPos > 63) {
                 newPos = 63 - (newPos - 63);
+                bouncingBack = true;
             }
 
             // Handle special squares and geese
-            newPos = handleSpecialSquare(newPos, diceSum, turnIndex);
+            newPos = handleSpecialSquare(newPos, diceSum, turnIndex, bouncingBack);
 
             // Check for release mechanism (well/prison)
             if (newPos == 31 || newPos == 52) {
@@ -217,6 +222,15 @@ public class GooseRules extends AbstractBoardGame {
             PlayerInterface p = getPlayers().get(turnIndex);
             if (p instanceof AbstractPlayer) {
                 ((AbstractPlayer) p).setScore(new IntScore(newPos));
+            }
+
+            // Prevent permanent deadlock if all players are trapped in Well/Prison
+            if (!gameFinished && allPlayersTrapped()) {
+                for (int i = 0; i < inGameState.length; i++) {
+                    if (inGameState[i] == NO_MOVE) {
+                        inGameState[i] = CAN_MOVE;
+                    }
+                }
             }
 
         } else if (inGameState[turnIndex] == LOSE_ONE_TURN) {
@@ -233,14 +247,21 @@ public class GooseRules extends AbstractBoardGame {
         }
     }
 
+    private boolean allPlayersTrapped() {
+        for (int state : inGameState) {
+            if (state != NO_MOVE) {
+                return false;
+            }
+        }
+        return inGameState.length > 0;
+    }
+
     private int handleFirstTurnSpecialRules(int position, List<Integer> diceRoll) {
         int d1 = diceRoll.get(0);
         int d2 = diceRoll.get(1);
+        int diceSum = d1 + d2;
 
-        if (position == 6)
-            return 12; // Bridge
-
-        if (position == 9) {
+        if (diceSum == 9) {
             if ((d1 == 6 && d2 == 3) || (d1 == 3 && d2 == 6))
                 return 26;
             else if ((d1 == 5 && d2 == 4) || (d1 == 4 && d2 == 5))
@@ -249,8 +270,10 @@ public class GooseRules extends AbstractBoardGame {
         return position;
     }
 
-    private int handleSpecialSquare(int position, int diceSum, int playerIndex) {
+    private int handleSpecialSquare(int position, int diceSum, int playerIndex, boolean bouncingBack) {
         switch (position) {
+            case 6: // Bridge
+                return 12;
             case 19: // Inn
                 inGameState[playerIndex] = LOSE_ONE_TURN;
                 return position;
@@ -268,16 +291,21 @@ public class GooseRules extends AbstractBoardGame {
                 winner = getPlayers().get(playerIndex);
                 return position;
             default:
-                return handleGooseSquares(position, diceSum, playerIndex);
+                return handleGooseSquares(position, diceSum, playerIndex, bouncingBack);
         }
     }
 
-    private int handleGooseSquares(int position, int diceSum, int playerIndex) {
+    private int handleGooseSquares(int position, int diceSum, int playerIndex, boolean bouncingBack) {
         if (position % 9 == 0 && position < 63 && position > 0) {
-            int newPos = position + diceSum;
-            if (newPos > 63)
+            int newPos = bouncingBack ? (position - diceSum) : (position + diceSum);
+            boolean nextBounce = bouncingBack;
+            if (newPos > 63) {
                 newPos = 63 - (newPos - 63);
-            return handleSpecialSquare(newPos, diceSum, playerIndex);
+                nextBounce = true;
+            } else if (newPos < 1) {
+                newPos = 1;
+            }
+            return handleSpecialSquare(newPos, diceSum, playerIndex, nextBounce);
         }
         return position;
     }
@@ -326,7 +354,7 @@ public class GooseRules extends AbstractBoardGame {
     }
 
     public int getPlayerPosition(int playerIndex) {
-        if (playerIndex < 0 || playerIndex >= playerPositions.length) {
+        if (playerPositions == null || playerIndex < 0 || playerIndex >= playerPositions.length) {
             return 1; // Default start position
         }
         return playerPositions[playerIndex];

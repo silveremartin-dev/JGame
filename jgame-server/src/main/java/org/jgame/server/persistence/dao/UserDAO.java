@@ -26,6 +26,8 @@ package org.jgame.server.persistence.dao;
 import org.jgame.server.persistence.DatabaseManager;
 import org.jgame.util.PasswordEncoderSingleton;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -62,10 +64,10 @@ public class UserDAO {
      * @return generated user ID, or -1 if failed
      */
     public long createUser(String username, String password, String email) {
-        String passwordHash = password;
-        if (password != null && !password.startsWith("$2a$") && !password.startsWith("$2b$")) {
-            passwordHash = PasswordEncoderSingleton.encode(password);
+        if (username == null || password == null) {
+            return -1;
         }
+        String passwordHash = PasswordEncoderSingleton.encode(password);
 
         String sql = "INSERT INTO users (username, password_hash, email) VALUES (?, ?, ?)";
 
@@ -132,6 +134,8 @@ public class UserDAO {
         }
 
         String sql = "SELECT id, password_hash FROM users WHERE username = ?";
+        long matchedUserId = -1;
+        boolean needsUpgrade = false;
 
         try (Connection conn = dbManager.getConnectionInternal();
                 PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -145,28 +149,39 @@ public class UserDAO {
 
                     boolean matches = false;
                     if (storedHash != null) {
-                        if (storedHash.startsWith("$2a$") || storedHash.startsWith("$2b$")) {
+                        if (storedHash.startsWith("$2a$") || storedHash.startsWith("$2b$")
+                                || storedHash.startsWith("$2y$")) {
                             matches = PasswordEncoderSingleton.matches(password, storedHash);
                         } else {
-                            // Fallback for legacy plaintext entries with automatic upgrade
-                            matches = storedHash.equals(password);
+                            // Constant-time fallback for legacy plaintext entries with automatic upgrade
+                            matches = MessageDigest.isEqual(
+                                    storedHash.getBytes(StandardCharsets.UTF_8),
+                                    password.getBytes(StandardCharsets.UTF_8));
                             if (matches) {
-                                updateUser(username, null, password);
+                                needsUpgrade = true;
                             }
                         }
                     }
 
                     if (matches) {
-                        updateLastLogin(userId);
-                        return userId;
+                        matchedUserId = userId;
                     }
                 }
             }
         } catch (SQLException e) {
             LOGGER.severe("Error verifying credentials: " + e.getMessage());
+            return -1;
         }
 
-        return -1;
+        // Perform writes after releasing the read connection to avoid HikariCP pool starvation/deadlock
+        if (matchedUserId != -1) {
+            if (needsUpgrade) {
+                updateUser(username, null, password);
+            }
+            updateLastLogin(matchedUserId);
+        }
+
+        return matchedUserId;
     }
 
     /**
@@ -258,10 +273,7 @@ public class UserDAO {
             if (!params.isEmpty()) {
                 sql.append(", ");
             }
-            String passwordHash = password;
-            if (!password.startsWith("$2a$") && !password.startsWith("$2b$")) {
-                passwordHash = PasswordEncoderSingleton.encode(password);
-            }
+            String passwordHash = PasswordEncoderSingleton.encode(password);
             sql.append("password_hash = ?");
             params.add(passwordHash);
         }

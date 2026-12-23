@@ -3,6 +3,7 @@ package org.jgame.logic.games.checkers;
 import org.jgame.ai.MinimaxAI;
 import org.jgame.logic.engine.GameAction;
 import org.jgame.logic.engine.GameState;
+import org.jgame.model.GameUser;
 
 import java.util.Map;
 
@@ -35,42 +36,21 @@ public class CheckersMinimaxAI extends MinimaxAI {
             }
         }
 
-        return player1Value - player2Value;
+        int player1Advantage = player1Value - player2Value;
+        return (getRootPlayerIndex() == 0) ? player1Advantage : -player1Advantage;
     }
 
     @Override
     protected GameState applyMove(GameState state, GameAction action) {
         CheckersRules rules = new CheckersRules();
+        rules.addPlayer(new GameUser("Player 1"));
+        rules.addPlayer(new GameUser("Player 2"));
+        rules.loadBoardFromState(state);
 
-        // Reconstruct board from state
-        CheckersBoard board = rules.getCheckersBoard();
-        // Clear board first? CheckersRules() initializes starting position.
-        for (int r = 0; r < 8; r++)
-            for (int c = 0; c < 8; c++)
-                board.setPiece(r, c, null);
-
-        for (Map.Entry<String, Object> entry : state.boardState().entrySet()) {
-            String[] pos = entry.getKey().split(",");
-            int r = Integer.parseInt(pos[0]);
-            int c = Integer.parseInt(pos[1]);
-            String val = (String) entry.getValue();
-            String[] parts = val.split(":");
-            int player = Integer.parseInt(parts[0]);
-            boolean isKing = Boolean.parseBoolean(parts[1]);
-
-            CheckersPiece piece = new CheckersPiece(player, r, c);
-            if (isKing)
-                piece.promoteToKing();
-            board.setPiece(r, c, piece);
-        }
-
-        // Set current player in rules
-        rules.setCurrentPlayer(state.currentPlayerIndex() + 1);
-
-        int fromRow = (int) action.parameters().get("fromRow");
-        int fromCol = (int) action.parameters().get("fromCol");
-        int toRow = (int) action.parameters().get("toRow");
-        int toCol = (int) action.parameters().get("toCol");
+        int fromRow = ((Number) action.parameters().get("fromRow")).intValue();
+        int fromCol = ((Number) action.parameters().get("fromCol")).intValue();
+        int toRow = ((Number) action.parameters().get("toRow")).intValue();
+        int toCol = ((Number) action.parameters().get("toCol")).intValue();
 
         rules.makeMove(new CheckersMove(fromRow, fromCol, toRow, toCol));
 

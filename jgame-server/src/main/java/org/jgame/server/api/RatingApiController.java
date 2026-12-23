@@ -24,6 +24,7 @@
 package org.jgame.server.api;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonSyntaxException;
 import io.javalin.http.Context;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -86,6 +87,10 @@ public class RatingApiController {
 
         try {
             RatingRequest req = gson.fromJson(ctx.body(), RatingRequest.class);
+            if (req == null) {
+                ctx.status(400).json(Map.of("error", "Invalid request body"));
+                return;
+            }
 
             if (req.stars < 1 || req.stars > 5) {
                 ctx.status(400).json(Map.of("error", "Stars must be 1-5"));
@@ -99,6 +104,8 @@ public class RatingApiController {
             logger.info("Rating created by {} for {}: {} stars", username, gameId, req.stars);
             ctx.status(201).json(rating);
 
+        } catch (JsonSyntaxException e) {
+            ctx.status(400).json(Map.of("error", "Malformed JSON request body"));
         } catch (Exception e) {
             logger.error("Failed to create rating", e);
             ctx.status(500).json(Map.of("error", "Failed to create rating"));
@@ -114,6 +121,15 @@ public class RatingApiController {
 
         try {
             RatingRequest req = gson.fromJson(ctx.body(), RatingRequest.class);
+            if (req == null) {
+                ctx.status(400).json(Map.of("error", "Invalid request body"));
+                return;
+            }
+
+            if (req.stars < 1 || req.stars > 5) {
+                ctx.status(400).json(Map.of("error", "Stars must be 1-5"));
+                return;
+            }
 
             GameRating existing = ratingDAO.getRating(username, gameId).orElse(null);
             if (existing == null) {
@@ -128,6 +144,8 @@ public class RatingApiController {
             logger.info("Rating updated by {} for {}", username, gameId);
             ctx.json(updated);
 
+        } catch (JsonSyntaxException e) {
+            ctx.status(400).json(Map.of("error", "Malformed JSON request body"));
         } catch (Exception e) {
             logger.error("Failed to update rating", e);
             ctx.status(500).json(Map.of("error", "Failed to update rating"));

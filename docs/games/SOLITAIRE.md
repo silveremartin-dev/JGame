@@ -1,155 +1,53 @@
-# Solitaire (Klondike) - Game Documentation
+# Solitaire (Klondike) — Game Documentation
 
-**Module**: `jgame-game-solitaire`
+**Module**: `jgame-games/jgame-game-solitaire`
+
+![Klondike Solitaire in action](../images/solitaire-javafx.png)
 
 ---
 
 ## Overview
 
-Classic Klondike Solitaire - a single-player card game where the goal is to build four foundation piles from Ace to King.
+Classic single-player **Klondike Solitaire** with 7 tableau columns, 4 suit foundations, stock/waste recycling, scoring, elapsed-time tracking, hint solver (`SolitaireSolver`), auto-complete, JavaFX UI (`SolitaireFXPanel`), and playable web client implementation (`jgame-client-web/src/js/games/solitaire.js`).
 
 ---
 
-## Rules
+## Rules Supported
 
-### Objective
-
-Move all 52 cards to four foundation piles, sorted by suit from Ace to King.
-
-### Setup
-
-- 7 tableau piles with 1-7 cards each (top card face-up)
-- Remaining 24 cards in stock pile
-- 4 empty foundation piles
-
-### Gameplay
-
-1. **Stock to Waste**: Draw cards from stock to waste
-2. **Build Foundations**: Stack Ace → King by suit
-3. **Build Tableaus**: Stack King → Ace, alternating colors
-4. **Move Stacks**: Move face-up card sequences between tableaus
-
-### Card Movement Rules
-
-| From | To | Rule |
-|------|-----|------|
-| Waste/Tableau | Foundation | Same suit, ascending (A, 2, 3...) |
-| Waste/Tableau | Tableau | Opposite color, descending (K, Q, J...) |
-| Waste | Tableau | Valid sequence |
+- **Setup**: 7 tableau piles (1 to 7 cards, top card face-up), remaining 24 cards in the stock pile, 4 empty foundations.
+- **Stock & Waste**: Click stock to draw a card face-up to waste; when stock is empty, waste cards are recycled back into stock face-down.
+- **Foundations**: Build ascending from Ace to King by matching suit (+10 pts).
+- **Tableaus**: Build descending in alternating colors (red/black) on face-up cards; empty columns accept Kings (+5 pts). Revealing a face-down tableau card awards +5 pts.
+- **Auto-Complete**: Available once stock and waste are empty and all tableau cards are face-up.
 
 ---
 
-## Class Structure
+## Key Classes
 
-### SolitaireRules
+### `SolitaireRules` (`org.jgame.logic.games.solitaire`)
 
-Main game logic class.
-
-```java
-public class SolitaireRules extends AbstractGame {
-    
-    public void initializeGame();
-    public void drawToWaste();
-    public boolean moveToFoundation(Card card);
-    public boolean moveToTableau(Card card, int pileIndex);
-    public boolean isWon();
-    
-    // Getters
-    public Stack<Card> getDeck();
-    public Stack<Card> getWaste();
-    public List<List<Card>> getTableaus();
-    public List<Stack<Card>> getFoundations();
-}
-```
-
-### Key Methods
-
-| Method | Description |
-|--------|-------------|
-| `initializeGame()` | Shuffles deck, deals to tableaus |
-| `drawToWaste()` | Moves card from stock to waste |
-| `moveToFoundation(card)` | Attempts to move card to foundation |
-| `moveToTableau(card, pile)` | Attempts to move card to tableau |
-| `isWon()` | Returns true when all cards in foundations |
-
----
-
-## UI Component
-
-### SolitaireFXPanel
-
-JavaFX panel rendering the solitaire table.
-
-```java
-public class SolitaireFXPanel extends BorderPane {
-    
-    public SolitaireFXPanel(SolitaireRules rules);
-    
-    // CSS Classes
-    // .stock-pile - Stock deck
-    // .waste-pile - Waste pile
-    // .foundation-pile - Foundation piles (4)
-    // .tableau-pile - Tableau piles (7)
-    // .card - Card element
-    // .card-face-up, .card-face-down - Card states
-    // .new-game-button - New game button
-}
-```
-
----
-
-## i18n Keys
-
-```properties
-game.solitaire=Solitaire
-game.solitaire.desc=Single-player cards
-solitaire.new.game=New Game
-solitaire.stock=Stock
-solitaire.waste=Waste
-solitaire.foundation=Foundation
-solitaire.tableau=Tableau
-solitaire.score=Score: {0}
-solitaire.time=Time: {0}
-solitaire.moves=Moves: {0}
-solitaire.won=Congratulations! You won!
-solitaire.hint=Hint
-solitaire.undo=Undo
-solitaire.no.moves=No valid moves
-```
-
----
-
-## Plugin Configuration
-
-`plugin.json`:
-
-```json
-{
-  "id": "solitaire",
-  "name": "Solitaire",
-  "version": "1.0",
-  "author": "JGame Team",
-  "description": "Klondike Solitaire",
-  "minPlayers": 1,
-  "maxPlayers": 1,
-  "rulesClass": "org.jgame.logic.games.solitaire.SolitaireRules",
-  "panelClass": "org.jgame.logic.games.solitaire.SolitaireFXPanel"
-}
-```
-
----
-
-## Example Usage
+Extends `AbstractCardGame`.
 
 ```java
 SolitaireRules solitaire = new SolitaireRules();
 solitaire.addPlayer(new GameUser("Player"));
-solitaire.startGame();
+solitaire.initializeGame();
 
-// Draw from stock
 solitaire.drawToWaste();
-
-// Get top waste card and try to move
-Card card = solitaire.getWaste().peek();
-solitaire.moveToFoundation(card);
+solitaire.moveWasteToFoundation(0);
 ```
+
+| Method | Description |
+|---|---|
+| `initializeGame()` | Shuffles a 52-card deck and deals the 7 tableau piles |
+| `drawToWaste()` | Draws from stock to waste, or recycles waste back into stock |
+| `moveWasteToFoundation(int)` | Moves top waste card to foundation if legal |
+| `moveWasteToTableau(int)` | Moves top waste card to tableau if legal |
+| `moveTableauToTableau(int, int, int)` | Moves a face-up card stack between tableaus |
+| `moveCardToFoundation(int, int)` | Moves top tableau card to foundation |
+| `canAutoComplete()` / `autoComplete()` | Completes the game when all cards are revealed |
+| `isFinished()` | Returns `true` when all 4 foundations hold 13 cards |
+
+### `SolitaireFXPanel`
+
+JavaFX `BorderPane` rendering the green felt table, card sprites, click-to-move and drag-and-drop interactions (including empty King columns), live score, timer, Hint, and New Game controls.

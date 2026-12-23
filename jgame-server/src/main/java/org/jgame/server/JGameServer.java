@@ -23,6 +23,7 @@
  */
 package org.jgame.server;
 
+import com.google.gson.JsonSyntaxException;
 import io.javalin.Javalin;
 import io.javalin.http.HttpStatus;
 
@@ -91,7 +92,7 @@ public class JGameServer {
             config.bundledPlugins.enableCors(cors -> cors.addRule(it -> {
                 if (allowedOrigins.contains("*")) {
                     logger.warn("CORS allowing all origins - NOT SAFE FOR PRODUCTION");
-                    it.allowHost("*");
+                    it.anyHost();
                 } else {
                     for (String origin : allowedOrigins) {
                         it.allowHost(origin);
@@ -131,12 +132,24 @@ public class JGameServer {
                     "code", 400));
         });
 
-        // Handle not found scenarios
-        app.error(404, ctx -> {
+        // Handle malformed JSON
+        app.exception(JsonSyntaxException.class, (e, ctx) -> {
+            logger.warn("Malformed JSON request: {}", e.getMessage());
+            ctx.status(HttpStatus.BAD_REQUEST);
             ctx.json(Map.of(
-                    "error", "Not Found",
-                    "message", "The requested resource was not found",
-                    "code", 404));
+                    "error", "Bad Request",
+                    "message", "Malformed JSON request body",
+                    "code", 400));
+        });
+
+        // Handle not found scenarios (preserve controller-specific 404 bodies)
+        app.error(404, ctx -> {
+            if (ctx.result() == null || ctx.result().isEmpty()) {
+                ctx.json(Map.of(
+                        "error", "Not Found",
+                        "message", "The requested resource was not found",
+                        "code", 404));
+            }
         });
 
         logger.info("Global exception handlers configured");
@@ -149,14 +162,20 @@ public class JGameServer {
         // Priority 1: Environment variable
         String envOrigins = System.getenv("JGAME_CORS_ORIGINS");
         if (envOrigins != null && !envOrigins.isBlank()) {
-            return Arrays.asList(envOrigins.split(","));
+            return Arrays.stream(envOrigins.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
         }
 
         // Priority 2: application.properties
         Properties props = loadProperties();
         String propOrigins = props.getProperty("cors.allowed.origins");
         if (propOrigins != null && !propOrigins.isBlank()) {
-            return Arrays.asList(propOrigins.split(","));
+            return Arrays.stream(propOrigins.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
         }
 
         // Default: localhost only (secure default)
@@ -239,7 +258,7 @@ public class JGameServer {
         app.get("/api/scores/{gameId}/leaderboard", gameController::getLeaderboard);
 
         // Health check
-        app.get("/health", ctx -> ctx.result("OK"));
+        app.get("/health", ctx -> ctx.contentType("text/plain").result("OK"));
 
         logger.info("Routes registered with injected dependencies");
     }
@@ -270,7 +289,16 @@ public class JGameServer {
         for (int i = 0; i < args.length; i++) {
             if ("-p".equals(args[i]) || "--port".equals(args[i])) {
                 if (i + 1 < args.length) {
-                    port = Integer.parseInt(args[++i]);
+                    try {
+                        int parsed = Integer.parseInt(args[++i]);
+                        if (parsed >= 1 && parsed <= 65535) {
+                            port = parsed;
+                        } else {
+                            logger.warn("Port out of range (1-65535): {}, using default {}", parsed, DEFAULT_PORT);
+                        }
+                    } catch (NumberFormatException e) {
+                        logger.warn("Invalid port argument, using default {}", DEFAULT_PORT);
+                    }
                 }
             }
         }

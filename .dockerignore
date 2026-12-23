@@ -1,0 +1,15 @@
+.git
+.github
+.vscode
+target/
+**/target/
+bin/
+javadoc/
+logs/
+**/logs/
+jgame-server/data/
+*.db
+*.log
+*.gz
+.DS_Store
+Thumbs.db

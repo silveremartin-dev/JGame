@@ -112,7 +112,8 @@ public class GameApiController {
          */
         public void getLeaderboard(Context ctx) {
                 String gameId = ctx.pathParam("gameId");
-                int limit = ctx.queryParamAsClass("limit", Integer.class).getOrDefault(10);
+                int rawLimit = ctx.queryParamAsClass("limit", Integer.class).getOrDefault(10);
+                int limit = Math.max(1, Math.min(rawLimit, 100));
 
                 try {
                         List<GameScore> leaderboard = statsDAO.getLeaderboard(gameId, limit);

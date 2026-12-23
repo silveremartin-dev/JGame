@@ -1,6 +1,6 @@
 # Contributing to JGame
 
-Thank you for your interest in contributing to JGame! This guide will help you get started.
+Thank you for your interest in contributing to JGame! This guide outlines the workflow, coding standards, and quality requirements for contributors.
 
 ---
 
@@ -8,9 +8,9 @@ Thank you for your interest in contributing to JGame! This guide will help you g
 
 ### Prerequisites
 
-- Java 25+
-- Maven 3.6+
-- Git
+- **Java**: JDK 25+
+- **Maven**: 3.9+
+- **Git**
 
 ### Setup
 
@@ -21,105 +21,55 @@ Thank you for your interest in contributing to JGame! This guide will help you g
    git clone https://github.com/YOUR-USERNAME/JGame.git
    ```
 
-3. Build the project:
+3. Build and test the project:
 
    ```bash
-   mvn clean install
+   mvn clean test
    ```
 
 ---
 
 ## Development Workflow
 
-### 1. Create a Branch
+1. **Create a branch** following the naming conventions:
+   - `feature/<name>` — New features
+   - `fix/<name>` — Bug fixes
+   - `docs/<name>` — Documentation updates
+   - `refactor/<name>` — Code refactoring
+2. **Make changes** following the code style and security guidelines below.
+3. **Run tests**:
 
-```bash
-git checkout -b feature/your-feature-name
-```
+   ```bash
+   mvn clean test
+   ```
 
-Branch naming conventions:
-
-- `feature/` - New features
-- `fix/` - Bug fixes
-- `docs/` - Documentation updates
-- `refactor/` - Code refactoring
-
-### 2. Make Changes
-
-Follow the code style guidelines below.
-
-### 3. Test Your Changes
-
-```bash
-mvn test
-```
-
-Ensure all tests pass before committing.
-
-### 4. Commit
-
-```bash
-git add .
-git commit -m "Add: brief description of change"
-```
-
-Commit message prefixes:
-
-- `Add:` - New feature
-- `Fix:` - Bug fix
-- `Update:` - Update existing feature
-- `Remove:` - Remove feature/code
-- `Docs:` - Documentation only
-- `Refactor:` - Code refactoring
-
-### 5. Push and Create PR
-
-```bash
-git push origin feature/your-feature-name
-```
-
-Create a Pull Request on GitHub.
+4. **Commit** using the standard prefixes:
+   - `Add:` — New feature or class
+   - `Fix:` — Bug fix
+   - `Update:` — Enhancement to existing feature
+   - `Remove:` — Remove feature/code
+   - `Docs:` — Documentation only
+   - `Refactor:` — Code refactoring
+5. **Open a Pull Request** against `main`.
 
 ---
 
 ## Code Style
 
-### Java
-
 - **Indentation**: 4 spaces (no tabs)
-- **Line length**: 100 characters max
-- **Braces**: K&R style (opening brace on same line)
+- **Line length**: 100–120 characters maximum
+- **Braces**: K&R style (opening brace on the same line)
 - **Naming**:
-  - Classes: `PascalCase`
-  - Methods/variables: `camelCase`
-  - Constants: `UPPER_SNAKE_CASE`
-
-### Example
-
-```java
-public class ChessRules extends AbstractGame {
-    
-    private static final int BOARD_SIZE = 8;
-    
-    private final Board board;
-    
-    public ChessRules() {
-        this.board = new Board(BOARD_SIZE);
-    }
-    
-    @Override
-    public boolean isValidMove(String from, String to) {
-        // Implementation
-        return true;
-    }
-}
-```
+  - Classes / Interfaces / Records / Enums: `PascalCase`
+  - Methods / Variables / Fields: `camelCase`
+  - Constants / Enum values: `UPPER_SNAKE_CASE`
+  - Packages: `org.jgame.*`
 
 ---
 
 ## License Headers
 
-All Java files must include the MIT license header:
+All Java source files must include the standard MIT license header:
 
 ```java
 /*
@@ -147,79 +97,49 @@ All Java files must include the MIT license header:
  */
 ```
 
-Use the PowerShell script to apply headers:
-
-```powershell
-.\uniformize-headers.ps1
-```
-
 ---
 
-## Javadoc
+## Security Guidelines
 
-All public classes and methods must have Javadoc:
-
-```java
-/**
- * Validates a move in the chess game.
- *
- * @param from the source position (e.g., "e2")
- * @param to the target position (e.g., "e4")
- * @return {@code true} if the move is valid
- * @throws InvalidMoveException if positions are malformed
- */
-public boolean isValidMove(String from, String to) {
-    // ...
-}
-```
+- Always hash passwords with `PasswordEncoderSingleton.encode(...)` (BCrypt cost 12, max 72 UTF-8 bytes).
+- Never commit hardcoded JWT secrets, API keys, or production credentials.
+- Sanitize user-generated text with `HtmlSanitizer` on the server and escape all dynamic DOM content on the web client.
+- Use parameterized `PreparedStatement` queries in all DAOs.
+- Ensure thread safety in shared server registries (`LobbyManager`, `ChatManager`, `TokenBlacklist`, `RateLimiter`).
 
 ---
 
 ## Internationalization (i18n)
 
-All user-facing strings must be externalized:
+Do not hardcode user-facing strings. Use `I18n.get("key.name")` and `I18n.format("key.name", arg)` (remembering to double apostrophes `''` in `MessageFormat` patterns).
 
-```java
-// Don't do this:
-label.setText("Game Over");
+Update all 5 resource bundles under `jgame-core/src/main/resources/i18n/`:
 
-// Do this:
-label.setText(I18n.get("game.over"));
-```
-
-Add keys to all 5 locale files:
-
-- `messages.properties` (English - default)
+- `messages.properties` (English — default)
 - `messages_fr.properties` (French)
 - `messages_de.properties` (German)
 - `messages_es.properties` (Spanish)
 - `messages_zh.properties` (Chinese)
 
----
-
-## Adding a New Game
-
-1. Create module: `jgame-games/jgame-game-yourname/`
-2. Implement `AbstractGame` for rules
-3. Create `YourGameFXPanel` for UI
-4. Add i18n files for all locales
-5. Create `plugin.json` manifest
-6. Add tests
+For the web client, update all 5 JSON files under `jgame-client-web/src/i18n/`.
 
 ---
 
-## Pull Request Guidelines
+## Adding a New Game Plugin
 
-- [ ] Code compiles without errors
-- [ ] All tests pass
-- [ ] New code has tests
-- [ ] Javadoc is complete
-- [ ] License headers are present
-- [ ] i18n keys are externalized
-- [ ] No hardcoded strings
+1. Create a Maven submodule under `jgame-games/jgame-game-<name>/` and add it to `jgame-games/pom.xml`.
+2. Extend `AbstractGame` (or `AbstractBoardGame` / `AbstractCardGame` / `AbstractPuzzleGame`) for game rules.
+3. Implement a JavaFX view (`<Name>FXPanel`) and optional AI extending `MinimaxAI` or `GameAI`.
+4. Add `plugin.json` manifest and localized keys across all 5 i18n bundles.
+5. Write unit and UI tests covering legal/illegal moves, win/draw states, and edge cases.
 
 ---
 
-## Questions?
+## Pull Request Checklist
 
-Open an issue on GitHub or contact the maintainers.
+- [ ] Code compiles cleanly on Java 25 (`mvn clean test`)
+- [ ] All unit and UI tests pass with zero regressions
+- [ ] New features and bug fixes include tests
+- [ ] Javadoc is complete on public/protected APIs
+- [ ] MIT license headers are present on all new `.java` files
+- [ ] User-facing strings are externalized in all 5 i18n locales

@@ -65,6 +65,9 @@ public class ChessFXPanel extends BorderPane {
 
     private int selectedRow = -1;
     private int selectedCol = -1;
+    private boolean animating = false;
+    private TranslateTransition activeAnimation;
+    private Task<GameAction> activeAiTask;
 
     public ChessFXPanel(ChessRules rules) {
         this.rules = rules;
@@ -72,6 +75,11 @@ public class ChessFXPanel extends BorderPane {
         this.statusLabel = new Label("White to move");
 
         setupUI();
+        sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene == null) {
+                cancelPendingOperations();
+            }
+        });
         render();
     }
 
@@ -119,11 +127,17 @@ public class ChessFXPanel extends BorderPane {
     }
 
     private void handleClick(int row, int col) {
-        // Prevent interaction if it's an AI's turn
-        PlayerInterface currentPlayer = rules.getPlayers()
-                .get(rules.getCurrentTurn() == ChessPiece.Color.WHITE ? 0 : 1);
-        if (currentPlayer instanceof GamePlayer gp && gp.getUser().getPlayerType() == GameUser.PlayerType.ARTIFICIAL) {
+        if (rules.isFinished() || animating)
             return;
+
+        // Prevent interaction if it's an AI's turn
+        int turnIdx = rules.getCurrentTurn() == ChessPiece.Color.WHITE ? 0 : 1;
+        if (turnIdx < rules.getPlayers().size()) {
+            PlayerInterface currentPlayer = rules.getPlayers().get(turnIdx);
+            if (currentPlayer instanceof GamePlayer gp
+                    && gp.getUser().getPlayerType() == GameUser.PlayerType.ARTIFICIAL) {
+                return;
+            }
         }
 
         if (selectedRow == -1) {
@@ -236,13 +250,20 @@ public class ChessFXPanel extends BorderPane {
             double deltaY = (move.toRow() - move.fromRow()) * SQUARE_SIZE;
 
             fromSquare.toFront(); // Note: toFront on GridPane node is good
+            animating = true;
             TranslateTransition transition = new TranslateTransition(Duration.millis(300), pieceView);
             transition.setByX(deltaX);
             transition.setByY(deltaY);
             transition.setOnFinished(e -> {
+                if (activeAnimation != transition) {
+                    return;
+                }
+                activeAnimation = null;
+                animating = false;
                 pieceView.setVisible(false);
                 Platform.runLater(onFinished);
             });
+            activeAnimation = transition;
             transition.play();
         } else {
             onFinished.run();
@@ -373,6 +394,7 @@ public class ChessFXPanel extends BorderPane {
     // I'll stick to the plan but maybe log if null.
 
     private void newGame() {
+        cancelPendingOperations();
         rules.initializeGame();
         selectedRow = -1;
         selectedCol = -1;
@@ -380,7 +402,20 @@ public class ChessFXPanel extends BorderPane {
         checkAndTriggerAI();
     }
 
+    private void cancelPendingOperations() {
+        if (activeAnimation != null) {
+            activeAnimation.stop();
+            activeAnimation = null;
+        }
+        animating = false;
+        if (activeAiTask != null && activeAiTask.isRunning()) {
+            activeAiTask.cancel();
+        }
+        activeAiTask = null;
+    }
+
     private void resign() {
+        cancelPendingOperations();
         rules.resign();
         render();
         // Clear board after a short delay or show dialog
@@ -407,29 +442,36 @@ public class ChessFXPanel extends BorderPane {
         if (rules.isFinished())
             return;
 
-        PlayerInterface currentPlayer = rules.getPlayers()
-                .get(rules.getCurrentTurn() == ChessPiece.Color.WHITE ? 0 : 1);
+        int turnIdx = rules.getCurrentTurn() == ChessPiece.Color.WHITE ? 0 : 1;
+        if (turnIdx >= rules.getPlayers().size())
+            return;
+
+        PlayerInterface currentPlayer = rules.getPlayers().get(turnIdx);
         if (currentPlayer instanceof GamePlayer gp && gp.getUser().getPlayerType() == GameUser.PlayerType.ARTIFICIAL) {
             String aiType = gp.getUser().getLogin();
             GameAI ai = aiType.equals("AI_MINIMAX") ? new ChessMinimaxAI(3) : new RandomAI();
 
             updateStatus(ai.getName() + " is thinking...");
+            final org.jgame.logic.engine.GameState stateSnapshot = rules.toGameState();
 
             Task<GameAction> aiTask = new Task<>() {
                 @Override
                 protected GameAction call() {
-                    return ai.computeMove(rules.toGameState());
+                    return ai.computeMove(stateSnapshot);
                 }
             };
+            this.activeAiTask = aiTask;
 
             aiTask.setOnSucceeded(event -> {
+                if (this.activeAiTask != aiTask)
+                    return;
                 GameAction action = aiTask.getValue();
-                if (action != null) {
+                if (action != null && !rules.isFinished()) {
                     Platform.runLater(() -> {
-                        int fromRow = (int) action.parameters().get("fromRow");
-                        int fromCol = (int) action.parameters().get("fromCol");
-                        int toRow = (int) action.parameters().get("toRow");
-                        int toCol = (int) action.parameters().get("toCol");
+                        int fromRow = ((Number) action.parameters().get("fromRow")).intValue();
+                        int fromCol = ((Number) action.parameters().get("fromCol")).intValue();
+                        int toRow = ((Number) action.parameters().get("toRow")).intValue();
+                        int toCol = ((Number) action.parameters().get("toCol")).intValue();
                         ChessMove move = new ChessMove(fromRow, fromCol, toRow, toCol);
 
                         animateMove(move, () -> {
@@ -441,7 +483,9 @@ public class ChessFXPanel extends BorderPane {
                 }
             });
 
-            new Thread(aiTask).start();
+            Thread t = new Thread(aiTask, "Chess-AI");
+            t.setDaemon(true);
+            t.start();
         }
     }
 }

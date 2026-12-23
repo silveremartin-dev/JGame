@@ -5,6 +5,7 @@
 
 // State
 let currentUser = null;
+let solitaireScriptPromise = null;
 const games = [
     { id: 'chess', name: 'Chess', icon: '♟️', description: 'Classic 2-player strategy', minPlayers: 2, maxPlayers: 2, rating: 4.5 },
     { id: 'checkers', name: 'Checkers', icon: '🔴', description: 'Jump and capture', minPlayers: 2, maxPlayers: 2, rating: 4.2 },
@@ -41,26 +42,54 @@ function showSection(id) {
 
 // Games
 function loadGames() {
+    renderGamesList();
+}
+
+function renderGamesList() {
     const grid = document.getElementById('gameGrid');
-    grid.innerHTML = games.map(game => createGameCard(game)).join('');
+    if (!grid) return;
+
+    const query = (document.getElementById('searchInput')?.value || '').trim().toLowerCase();
+    const sortBy = document.getElementById('sortSelect')?.value || 'name';
+
+    let list = games.filter(g => {
+        if (!query) return true;
+        const localizedName = i18n.t(g.id + '_name').toLowerCase();
+        const localizedDesc = i18n.t(g.id + '_desc').toLowerCase();
+        return localizedName.includes(query)
+            || localizedDesc.includes(query)
+            || g.name.toLowerCase().includes(query)
+            || g.description.toLowerCase().includes(query);
+    });
+
+    if (sortBy === 'name') {
+        list.sort((a, b) => i18n.t(a.id + '_name').localeCompare(i18n.t(b.id + '_name')));
+    } else if (sortBy === 'rating') {
+        list.sort((a, b) => b.rating - a.rating);
+    } else if (sortBy === 'players') {
+        list.sort((a, b) => b.maxPlayers - a.maxPlayers);
+    }
+
+    grid.innerHTML = list.map(game => createGameCard(game)).join('');
 }
 
 function createGameCard(game) {
-    const playersSuffix = i18n.t('players');
+    const playersSuffix = escapeHtml(i18n.t('players'));
     const playersRange = game.minPlayers === game.maxPlayers
         ? `${game.minPlayers} ${playersSuffix}`
         : `${game.minPlayers}-${game.maxPlayers} ${playersSuffix}`;
+    const safeId = escapeHtml(game.id);
 
     return `
         <div class="game-card">
-            <div class="game-icon">${game.icon}</div>
-            <div class="game-name">${i18n.t(game.id + '_name')}</div>
-            <div class="game-desc">${i18n.t(game.id + '_desc')}</div>
+            <div class="game-icon">${escapeHtml(game.icon)}</div>
+            <div class="game-name">${escapeHtml(i18n.t(game.id + '_name'))}</div>
+            <div class="game-desc">${escapeHtml(i18n.t(game.id + '_desc'))}</div>
             <div class="game-meta">
                 <span>👥 ${playersRange}</span>
-                <span class="game-rating">⭐ ${game.rating}</span>
+                <span class="game-rating">⭐ ${escapeHtml(String(game.rating))}</span>
             </div>
-            <button class="btn btn-success" onclick="playGame('${game.id}')">${i18n.t('play')}</button>
+            <button class="btn btn-success" onclick="playGame('${safeId}')">${escapeHtml(i18n.t('play'))}</button>
         </div>
     `;
 }
@@ -71,41 +100,44 @@ function playGame(gameId) {
 
     showSection('play');
     document.getElementById('currentGameName').innerText = i18n.t(game.id + '_name');
-    
+
     if (gameId === 'solitaire') {
         initSolitaire();
     } else {
-        document.getElementById('gameCanvas').innerHTML = `<p>${i18n.t('game_not_implemented')}</p>`;
+        document.getElementById('gameCanvas').innerHTML = `<p>${escapeHtml(i18n.t('game_not_implemented'))}</p>`;
     }
 }
 
 async function initSolitaire() {
-    // Solitaire JS logic will be imported/called here
     const canvas = document.getElementById('gameCanvas');
     canvas.innerHTML = '<div class="solitaire-board">Loading Solitaire...</div>';
-    
-    // Dynamically load solitaire.js if not already loaded
-    if (!window.SolitaireGame) {
-        const script = document.createElement('script');
-        script.src = 'js/games/solitaire.js';
-        script.onload = () => {
-            window.SolitaireGame.init(canvas);
-        };
-        document.body.appendChild(script);
-    } else {
+
+    try {
+        if (!window.SolitaireGame) {
+            if (!solitaireScriptPromise) {
+                solitaireScriptPromise = new Promise((resolve, reject) => {
+                    const script = document.createElement('script');
+                    script.src = 'js/games/solitaire.js';
+                    script.onload = resolve;
+                    script.onerror = () => {
+                        solitaireScriptPromise = null;
+                        reject(new Error('Failed to load solitaire.js'));
+                    };
+                    document.body.appendChild(script);
+                });
+            }
+            await solitaireScriptPromise;
+        }
         window.SolitaireGame.init(canvas);
+    } catch (error) {
+        console.error(error);
+        canvas.innerHTML = '<p class="muted">Failed to load Solitaire.</p>';
     }
 }
 
-// Search
-document.getElementById('searchInput')?.addEventListener('input', (e) => {
-    const query = e.target.value.toLowerCase();
-    const filtered = games.filter(g =>
-        g.name.toLowerCase().includes(query) ||
-        g.description.toLowerCase().includes(query)
-    );
-    document.getElementById('gameGrid').innerHTML = filtered.map(createGameCard).join('');
-});
+// Search & Sort
+document.getElementById('searchInput')?.addEventListener('input', renderGamesList);
+document.getElementById('sortSelect')?.addEventListener('change', renderGamesList);
 
 // Auth
 function checkAuth() {
@@ -153,7 +185,14 @@ function showRegister() {
 }
 
 function closeModal(id) {
-    document.getElementById(id).classList.remove('show');
+    document.getElementById(id)?.classList.remove('show');
+    if (id === 'loginModal') {
+        const pwd = document.getElementById('loginPassword');
+        if (pwd) pwd.value = '';
+    } else if (id === 'registerModal') {
+        const pwd = document.getElementById('regPassword');
+        if (pwd) pwd.value = '';
+    }
 }
 
 async function login() {
@@ -167,7 +206,7 @@ async function login() {
         updateAuthUI();
         closeModal('loginModal');
     } catch (error) {
-        alert('Login failed: ' + error.message);
+        alert(i18n.t('error_login') + ': ' + error.message);
     }
 }
 
@@ -182,12 +221,12 @@ async function register() {
         closeModal('registerModal');
         showLogin();
     } catch (error) {
-        alert('Registration failed: ' + error.message);
+        alert(i18n.t('error_register') + ': ' + error.message);
     }
 }
 
-function logout() {
-    api.logout();
+async function logout() {
+    await api.logout();
     currentUser = null;
     localStorage.removeItem('jgame_username');
     updateAuthUI();
@@ -195,13 +234,32 @@ function logout() {
 
 // Settings
 async function saveSettings() {
-    const serverUrl = document.getElementById('serverUrl').value;
+    const rawUrl = (document.getElementById('serverUrl').value || '').trim();
     const language = document.getElementById('language').value;
 
-    localStorage.setItem('jgame_server', serverUrl);
-    localStorage.setItem('jgame_language', language);
+    let normalizedUrl;
+    try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+            throw new Error('Only http:// and https:// URLs are supported');
+        }
+        normalizedUrl = parsed.origin + parsed.pathname.replace(/\/+$/, '');
+    } catch (e) {
+        alert('Invalid server URL: ' + e.message);
+        return;
+    }
 
-    api.baseUrl = serverUrl;
+    const previousUrl = api.baseUrl;
+    localStorage.setItem('jgame_server', normalizedUrl);
+    localStorage.setItem('jgame_language', language);
+    api.baseUrl = normalizedUrl;
+
+    // Clear active token if server URL changed to prevent token exfiltration
+    if (previousUrl !== normalizedUrl && api.token) {
+        api.setToken(null);
+        currentUser = null;
+        localStorage.removeItem('jgame_username');
+    }
 
     // Switch language
     await i18n.loadLocale(language);

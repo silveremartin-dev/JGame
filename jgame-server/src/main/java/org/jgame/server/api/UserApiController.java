@@ -24,6 +24,7 @@
 package org.jgame.server.api;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonSyntaxException;
 import io.javalin.http.Context;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -32,6 +33,7 @@ import org.jgame.server.persistence.dao.UserGameStatsDAO;
 import org.jgame.server.auth.JwtAuthHandler;
 import org.jgame.server.security.InputValidator;
 import org.jgame.server.security.RateLimiter;
+import org.jgame.server.security.TokenBlacklist;
 
 import java.util.List;
 import java.util.Map;
@@ -122,6 +124,8 @@ public class UserApiController {
                 ctx.status(500).json(Map.of("error", "Failed to create user"));
             }
 
+        } catch (JsonSyntaxException e) {
+            ctx.status(400).json(Map.of("error", "Malformed JSON request body"));
         } catch (Exception e) {
             logger.error("Registration error", e);
             ctx.status(500).json(Map.of("error", "Internal server error"));
@@ -154,6 +158,8 @@ public class UserApiController {
                 ctx.status(401).json(Map.of("error", "Invalid credentials"));
             }
 
+        } catch (JsonSyntaxException e) {
+            ctx.status(400).json(Map.of("error", "Malformed JSON request body"));
         } catch (Exception e) {
             logger.error("Login error", e);
             ctx.status(500).json(Map.of("error", "Internal server error"));
@@ -189,34 +195,56 @@ public class UserApiController {
      */
     public void updateProfile(Context ctx) {
         String username = ctx.attribute("username");
+        String userId = ctx.attribute("userId");
         if (username == null) {
             ctx.status(401).json(Map.of("error", "Unauthorized"));
             return;
         }
 
-        UpdateProfileRequest req = gson.fromJson(ctx.body(), UpdateProfileRequest.class);
+        UpdateProfileRequest req;
+        try {
+            req = gson.fromJson(ctx.body(), UpdateProfileRequest.class);
+        } catch (JsonSyntaxException e) {
+            ctx.status(400).json(Map.of("error", "Malformed JSON request body"));
+            return;
+        }
         if (req == null) {
             ctx.status(400).json(Map.of("error", "Invalid request body"));
             return;
         }
 
-        if (req.email != null && !req.email.isBlank()) {
+        String newEmail = null;
+        if (req.email != null) {
+            if (req.email.isBlank()) {
+                ctx.status(400).json(Map.of("error", "Email cannot be blank"));
+                return;
+            }
             var emailVal = InputValidator.validateEmail(req.email);
             if (!emailVal.isValid()) {
                 ctx.status(400).json(Map.of("error", emailVal.message()));
                 return;
             }
+            newEmail = req.email.trim();
         }
 
-        if (req.password != null && !req.password.isBlank()) {
+        String newPassword = null;
+        if (req.password != null) {
+            if (req.password.isBlank()) {
+                ctx.status(400).json(Map.of("error", "Password cannot be blank"));
+                return;
+            }
             var passVal = InputValidator.validatePassword(req.password);
             if (!passVal.isValid()) {
                 ctx.status(400).json(Map.of("error", passVal.message()));
                 return;
             }
+            newPassword = req.password;
         }
 
-        if (userDAO.updateUser(username, req.email, req.password)) {
+        if (userDAO.updateUser(username, newEmail, newPassword)) {
+            if (newPassword != null && userId != null) {
+                TokenBlacklist.getInstance().revokeAllForUser(userId);
+            }
             ctx.json(Map.of("message", "Profile updated successfully"));
         } else {
             ctx.status(400).json(Map.of("error", "Failed to update profile or nothing to update"));

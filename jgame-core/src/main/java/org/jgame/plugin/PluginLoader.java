@@ -32,8 +32,10 @@ import java.io.*;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.*;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -61,9 +63,11 @@ public class PluginLoader {
 
     private static final Logger logger = LogManager.getLogger(PluginLoader.class);
     private static final Gson gson = new Gson();
+    private static final int MAX_ZIP_ENTRIES = 1_000;
+    private static final long MAX_EXTRACTED_BYTES = 50L * 1024 * 1024; // 50 MB
 
     private final Path cacheDir;
-    private final Map<String, LoadedPlugin> loadedPlugins = new HashMap<>();
+    private final Map<String, LoadedPlugin> loadedPlugins = new ConcurrentHashMap<>();
 
     /**
      * Creates a plugin loader with the specified cache directory.
@@ -129,17 +133,15 @@ public class PluginLoader {
         JsonObject metadata;
         try (Reader reader = Files.newBufferedReader(metadataFile)) {
             metadata = gson.fromJson(reader, JsonObject.class);
-        } catch (IOException e) {
+        } catch (Exception e) {
             throw new PluginLoadException("Failed to read plugin.json", e);
+        }
+        if (metadata == null) {
+            throw new PluginLoadException("Empty or invalid plugin.json in: " + pluginDir);
         }
 
         // Parse descriptor
         GameDescriptor descriptor = parseDescriptor(metadata);
-
-        // Check for duplicate
-        if (loadedPlugins.containsKey(descriptor.id())) {
-            logger.warn("Replacing existing plugin: {}", descriptor.id());
-        }
 
         // Load JAR files
         Path rulesJar = pluginDir.resolve("rules.jar");
@@ -172,8 +174,19 @@ public class PluginLoader {
         GamePlugin plugin;
         try {
             Class<?> pluginClass = classLoader.loadClass(pluginClassName);
+            if (!GamePlugin.class.isAssignableFrom(pluginClass)) {
+                throw new PluginLoadException("Class does not implement GamePlugin: " + pluginClassName);
+            }
             plugin = (GamePlugin) pluginClass.getDeclaredConstructor().newInstance();
         } catch (Exception e) {
+            try {
+                classLoader.close();
+            } catch (IOException closeEx) {
+                logger.warn("Failed to close classloader after load failure", closeEx);
+            }
+            if (e instanceof PluginLoadException ple) {
+                throw ple;
+            }
             throw new PluginLoadException("Failed to instantiate plugin: " + pluginClassName, e);
         }
 
@@ -187,7 +200,15 @@ public class PluginLoader {
                 assetsDir,
                 checksum != null ? checksum : calculateDirectoryChecksum(pluginDir));
 
-        loadedPlugins.put(descriptor.id(), loaded);
+        LoadedPlugin previous = loadedPlugins.put(descriptor.id(), loaded);
+        if (previous != null) {
+            logger.warn("Replaced existing plugin: {}", descriptor.id());
+            try {
+                previous.classLoader().close();
+            } catch (IOException e) {
+                logger.warn("Failed to close previous classloader for: {}", descriptor.id(), e);
+            }
+        }
         logger.info("Loaded plugin: {} v{}", descriptor.name(), descriptor.version());
 
         return loaded;
@@ -229,7 +250,10 @@ public class PluginLoader {
         }
     }
 
-    private GameDescriptor parseDescriptor(JsonObject json) {
+    private GameDescriptor parseDescriptor(JsonObject json) throws PluginLoadException {
+        if (!json.has("id") || json.get("id").isJsonNull() || !json.has("name") || json.get("name").isJsonNull()) {
+            throw new PluginLoadException("plugin.json must contain 'id' and 'name' fields");
+        }
         Map<String, Object> metadata = new HashMap<>();
         if (json.has("metadata")) {
             json.getAsJsonObject("metadata").entrySet()
@@ -249,16 +273,24 @@ public class PluginLoader {
     }
 
     private void extractZip(Path zipPath, Path destDir) throws IOException {
-        Files.createDirectories(destDir);
+        Path normalizedDest = destDir.toAbsolutePath().normalize();
+        Files.createDirectories(normalizedDest);
+
+        int entryCount = 0;
+        long totalBytes = 0;
+        byte[] buffer = new byte[8192];
 
         try (ZipFile zipFile = new ZipFile(zipPath.toFile())) {
             Enumeration<? extends ZipEntry> entries = zipFile.entries();
             while (entries.hasMoreElements()) {
+                if (++entryCount > MAX_ZIP_ENTRIES) {
+                    throw new IOException("Zip archive exceeds maximum entry limit (" + MAX_ZIP_ENTRIES + ")");
+                }
                 ZipEntry entry = entries.nextElement();
-                Path entryPath = destDir.resolve(entry.getName());
+                Path entryPath = normalizedDest.resolve(entry.getName()).normalize();
 
                 // Security check for zip slip
-                if (!entryPath.normalize().startsWith(destDir.normalize())) {
+                if (!entryPath.startsWith(normalizedDest)) {
                     throw new IOException("Zip entry outside target directory: " + entry.getName());
                 }
 
@@ -266,23 +298,36 @@ public class PluginLoader {
                     Files.createDirectories(entryPath);
                 } else {
                     Files.createDirectories(entryPath.getParent());
-                    try (InputStream in = zipFile.getInputStream(entry)) {
-                        Files.copy(in, entryPath, StandardCopyOption.REPLACE_EXISTING);
+                    try (InputStream in = zipFile.getInputStream(entry);
+                            OutputStream out = Files.newOutputStream(entryPath)) {
+                        int read;
+                        while ((read = in.read(buffer)) != -1) {
+                            totalBytes += read;
+                            if (totalBytes > MAX_EXTRACTED_BYTES) {
+                                throw new IOException("Zip archive exceeds maximum uncompressed size ("
+                                        + MAX_EXTRACTED_BYTES + " bytes)");
+                            }
+                            out.write(buffer, 0, read);
+                        }
                     }
                 }
             }
         }
     }
 
-    private String calculateChecksum(Path file) {
+    private String calculateChecksum(Path file) throws PluginLoadException {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] data = Files.readAllBytes(file);
-            byte[] hash = md.digest(data);
-            return bytesToHex(hash);
+            byte[] buffer = new byte[8192];
+            try (InputStream is = Files.newInputStream(file);
+                    DigestInputStream dis = new DigestInputStream(is, md)) {
+                while (dis.read(buffer) != -1) {
+                    // stream through digest
+                }
+            }
+            return bytesToHex(md.digest());
         } catch (Exception e) {
-            logger.warn("Failed to calculate checksum for: {}", file, e);
-            return "";
+            throw new PluginLoadException("Failed to calculate checksum for: " + file, e);
         }
     }
 
@@ -316,7 +361,15 @@ public class PluginLoader {
          * @return path to the asset file
          */
         public Path getAsset(String relativePath) {
-            return assetsDir.resolve(relativePath);
+            if (relativePath == null || relativePath.isBlank()) {
+                throw new IllegalArgumentException("Asset path cannot be null or blank");
+            }
+            Path base = assetsDir.toAbsolutePath().normalize();
+            Path target = base.resolve(relativePath).normalize();
+            if (!target.startsWith(base)) {
+                throw new SecurityException("Asset path escapes plugin assets directory: " + relativePath);
+            }
+            return target;
         }
 
         /**

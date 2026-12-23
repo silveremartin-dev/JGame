@@ -324,6 +324,8 @@ public class SolitaireFXPanel extends BorderPane {
                 emptyCol.setLayoutX(x);
                 emptyCol.setLayoutY(y);
                 Tooltip.install(emptyCol, new Tooltip(I18n.get("solitaire.pile.tableau")));
+                final int tIdx = i;
+                emptyCol.setOnMouseClicked(e -> handlePileClick(1, tIdx, -1));
                 gameArea.getChildren().add(emptyCol);
                 setupDropTarget(emptyCol, 1, i);
             } else {

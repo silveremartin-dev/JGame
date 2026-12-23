@@ -48,6 +48,8 @@ public class CheckersRules extends AbstractBoardGame {
         gameOver = false;
         winnerId = 0;
         multiJumpInProgress = false;
+        multiJumpPiece = null;
+        lastMove = null;
 
         // Place player 1 pieces (red/white) on rows 0-2
         for (int row = 0; row < 3; row++) {
@@ -146,10 +148,41 @@ public class CheckersRules extends AbstractBoardGame {
         return row >= 0 && row < 8 && col >= 0 && col < 8;
     }
 
+    private CheckersPiece multiJumpPiece;
+
     /**
-     * Validates if a move is legal according to checkers rules.
+     * Validates if a move is legal according to checkers rules,
+     * including mandatory jump and multi-jump chain rules.
      */
     public boolean isValidMove(CheckersMove move) {
+        if (gameOver || !isGeometricallyValidMove(move)) {
+            return false;
+        }
+
+        // During a multi-jump, only further captures by the same piece are legal
+        if (multiJumpInProgress && multiJumpPiece != null) {
+            if (!move.isCapture()) {
+                return false;
+            }
+            if (move.getFromRow() != multiJumpPiece.getRow() || move.getFromCol() != multiJumpPiece.getCol()) {
+                return false;
+            }
+            return true;
+        }
+
+        // Enforce mandatory capture rule when jumps are available
+        if (!move.isCapture() && !getMandatoryJumps().isEmpty()) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Validates geometric/board constraints without checking mandatory-jump rules
+     * (used internally by jump generators to avoid recursion).
+     */
+    private boolean isGeometricallyValidMove(CheckersMove move) {
         int fromRow = move.getFromRow();
         int fromCol = move.getFromCol();
         int toRow = move.getToRow();
@@ -229,7 +262,7 @@ public class CheckersRules extends AbstractBoardGame {
             int newRow = row + dir[0];
             int newCol = col + dir[1];
             CheckersMove move = new CheckersMove(row, col, newRow, newCol);
-            if (isValidMove(move)) {
+            if (isGeometricallyValidMove(move)) {
                 jumps.add(move);
             }
         }
@@ -282,7 +315,7 @@ public class CheckersRules extends AbstractBoardGame {
             int newRow = row + dir[0];
             int newCol = col + dir[1];
             CheckersMove move = new CheckersMove(row, col, newRow, newCol);
-            if (isValidMove(move)) {
+            if (isGeometricallyValidMove(move)) {
                 moves.add(move);
             }
         }
@@ -295,6 +328,12 @@ public class CheckersRules extends AbstractBoardGame {
      * If jumps are available, only jumps are returned (mandatory).
      */
     public List<CheckersMove> getAllLegalMoves() {
+        if (gameOver) {
+            return List.of();
+        }
+        if (multiJumpInProgress && multiJumpPiece != null) {
+            return getJumpsForPiece(multiJumpPiece);
+        }
         // First check for mandatory jumps
         List<CheckersMove> jumps = getMandatoryJumps();
         if (!jumps.isEmpty()) {
@@ -353,10 +392,15 @@ public class CheckersRules extends AbstractBoardGame {
             List<CheckersMove> nextJumps = getJumpsForPiece(piece);
             if (!nextJumps.isEmpty()) {
                 multiJumpInProgress = true;
+                multiJumpPiece = piece;
                 turnComplete = false; // Turn continues with multi-jump
             } else {
                 multiJumpInProgress = false;
+                multiJumpPiece = null;
             }
+        } else {
+            multiJumpInProgress = false;
+            multiJumpPiece = null;
         }
 
         // Check for king promotion (only at end of turn)
@@ -461,6 +505,47 @@ public class CheckersRules extends AbstractBoardGame {
         return sb.toString();
     }
 
+    /**
+     * Reconstructs board and piece lists cleanly from a {@link GameState} snapshot.
+     */
+    public void loadBoardFromState(GameState state) {
+        player1Pieces = new ArrayList<>();
+        player2Pieces = new ArrayList<>();
+        multiJumpInProgress = false;
+        multiJumpPiece = null;
+        gameOver = state.phase() == GameState.GamePhase.FINISHED;
+        winnerId = 0;
+
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                board.setPiece(r, c, null);
+            }
+        }
+
+        for (Map.Entry<String, Object> entry : state.boardState().entrySet()) {
+            String[] pos = entry.getKey().split(",");
+            int r = Integer.parseInt(pos[0]);
+            int c = Integer.parseInt(pos[1]);
+            String val = (String) entry.getValue();
+            String[] parts = val.split(":");
+            int player = Integer.parseInt(parts[0]);
+            boolean isKing = Boolean.parseBoolean(parts[1]);
+
+            CheckersPiece piece = new CheckersPiece(player, r, c);
+            if (isKing) {
+                piece.promoteToKing();
+            }
+            board.setPiece(r, c, piece);
+            if (player == 1) {
+                player1Pieces.add(piece);
+            } else {
+                player2Pieces.add(piece);
+            }
+        }
+
+        currentPlayer = state.currentPlayerIndex() + 1;
+    }
+
     @Override
     public GameState toGameState() {
         List<String> playerIds = getPlayers().stream()
@@ -477,18 +562,23 @@ public class CheckersRules extends AbstractBoardGame {
             }
         }
 
+        int turnIdx = currentPlayer - 1;
+        List<GameAction> available = (turnIdx >= 0 && turnIdx < getPlayers().size())
+                ? getLegalActions(getPlayers().get(turnIdx)).stream()
+                        .map(a -> (GameAction) a)
+                        .collect(Collectors.toList())
+                : List.of();
+
         return new GameState(
                 "checkers",
                 UUID.randomUUID().toString(),
                 playerIds,
-                currentPlayer - 1,
+                turnIdx,
                 0,
                 gameOver ? GameState.GamePhase.FINISHED : GameState.GamePhase.PLAYING,
                 boardState,
                 Map.of(),
-                getLegalActions(getPlayers().get(currentPlayer - 1)).stream()
-                        .map(a -> (GameAction) a)
-                        .collect(Collectors.toList()),
+                available,
                 List.of(),
                 Instant.now(),
                 Instant.now());

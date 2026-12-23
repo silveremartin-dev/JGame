@@ -47,6 +47,18 @@ public class Deck extends AbstractDeck {
         return cards.isEmpty();
     }
 
+    /**
+     * Pushes a card onto the top of the deck.
+     *
+     * @param card card to push
+     */
+    public void push(Card card) {
+        if (card != null) {
+            cards.push(card);
+            syncParent();
+        }
+    }
+
     public void reset() {
         cards.clear();
         initializeDeck();

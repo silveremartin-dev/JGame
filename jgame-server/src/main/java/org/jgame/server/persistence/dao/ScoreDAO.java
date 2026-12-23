@@ -27,7 +27,7 @@ import org.jgame.server.persistence.DatabaseManager;
 
 import java.sql.*;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
@@ -125,7 +125,7 @@ public class ScoreDAO {
      * @return map of username to highest score
      */
     public Map<String, Double> getTopScores(int limit) {
-        Map<String, Double> topScores = new HashMap<>();
+        Map<String, Double> topScores = new LinkedHashMap<>();
         String sql = "SELECT u.username, MAX(s.score) as max_score " +
                 "FROM scores s JOIN users u ON s.user_id = u.id " +
                 "GROUP BY u.username " +

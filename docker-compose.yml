@@ -1,8 +1,6 @@
 # JGame Docker Compose
 # Authors: Google Gemini (Antigravity), Silvere Martin-Michiellot
 
-version: '3.8'
-
 services:
   jgame-server:
     build: .
@@ -10,7 +8,11 @@ services:
       - "8080:8080"
     environment:
       - JAVA_OPTS=-Xmx512m
-      - DB_TYPE=h2
+      - JGAME_DB_URL=jdbc:h2:/app/data/jgame
+      - JGAME_DB_USER=sa
+      - JGAME_DB_PASSWORD=${JGAME_DB_PASSWORD:-}
+      - JGAME_JWT_SECRET=${JGAME_JWT_SECRET:?Set JGAME_JWT_SECRET (min 32 chars) in environment or .env}
+      - JGAME_CORS_ORIGINS=${JGAME_CORS_ORIGINS:-http://localhost:3000,http://localhost:8080}
     volumes:
       - jgame-data:/app/data
       - jgame-plugins:/app/plugins
@@ -27,7 +29,7 @@ services:
   #   environment:
   #     POSTGRES_DB: jgame
   #     POSTGRES_USER: jgame
-  #     POSTGRES_PASSWORD: jgame_secret
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
   #   volumes:
   #     - postgres-data:/var/lib/postgresql/data
   #   ports:

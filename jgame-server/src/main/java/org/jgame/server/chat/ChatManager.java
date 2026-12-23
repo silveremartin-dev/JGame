@@ -83,7 +83,11 @@ public class ChatManager {
      * Sends a system message.
      */
     public void sendSystemMessage(String lobbyId, String content) {
-        ChatMessage message = ChatMessage.system(lobbyId, content);
+        if (content == null || content.isBlank()) {
+            return;
+        }
+        String sanitized = HtmlSanitizer.sanitizeAndTruncate(content, MAX_MESSAGE_LENGTH);
+        ChatMessage message = ChatMessage.system(lobbyId, sanitized);
         addMessage(lobbyId, message);
     }
 
@@ -91,7 +95,8 @@ public class ChatManager {
      * Notifies of player join.
      */
     public void notifyJoin(String lobbyId, String playerName) {
-        ChatMessage message = ChatMessage.join(lobbyId, playerName);
+        String sanitized = HtmlSanitizer.sanitizeAndTruncate(playerName != null ? playerName : "", 64);
+        ChatMessage message = ChatMessage.join(lobbyId, sanitized);
         addMessage(lobbyId, message);
     }
 
@@ -99,19 +104,20 @@ public class ChatManager {
      * Notifies of player leave.
      */
     public void notifyLeave(String lobbyId, String playerName) {
-        ChatMessage message = ChatMessage.leave(lobbyId, playerName);
+        String sanitized = HtmlSanitizer.sanitizeAndTruncate(playerName != null ? playerName : "", 64);
+        ChatMessage message = ChatMessage.leave(lobbyId, sanitized);
         addMessage(lobbyId, message);
     }
 
     private void addMessage(String lobbyId, ChatMessage message) {
         List<ChatMessage> messages = lobbyMessages.computeIfAbsent(
-                lobbyId, k -> new CopyOnWriteArrayList<>());
+                lobbyId, k -> Collections.synchronizedList(new ArrayList<>()));
 
-        messages.add(message);
-
-        // Trim old messages
-        while (messages.size() > MAX_MESSAGES_PER_LOBBY) {
-            messages.remove(0);
+        synchronized (messages) {
+            messages.add(message);
+            while (messages.size() > MAX_MESSAGES_PER_LOBBY) {
+                messages.remove(0);
+            }
         }
 
         // Notify listeners
@@ -130,12 +136,18 @@ public class ChatManager {
      * Gets recent messages for a lobby.
      */
     public List<ChatMessage> getMessages(String lobbyId, int limit) {
+        if (limit <= 0) {
+            return List.of();
+        }
         List<ChatMessage> messages = lobbyMessages.get(lobbyId);
         if (messages == null)
             return List.of();
 
-        int start = Math.max(0, messages.size() - limit);
-        return new ArrayList<>(messages.subList(start, messages.size()));
+        synchronized (messages) {
+            int size = messages.size();
+            int start = Math.max(0, size - limit);
+            return new ArrayList<>(messages.subList(start, size));
+        }
     }
 
     /**

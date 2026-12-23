@@ -170,7 +170,8 @@ public class GooseFXPanel extends BorderPane {
 
             // Update status
             if (rules.isFinished()) {
-                statusLabel.setText(I18n.format("goose.status.win", rules.getWinner().getName()));
+                String winnerName = rules.getWinner() != null ? rules.getWinner().getName() : "Unknown";
+                statusLabel.setText(I18n.format("goose.status.win", winnerName));
             } else {
                 int currentPlayer = rules.getTurnIndex() + 1; // 1-based usually
                 statusLabel.setText(I18n.format("goose.status.turn", currentPlayer));

@@ -1,141 +1,57 @@
-# Chess - Game Documentation
+# Chess — Game Documentation
 
-**Module**: `jgame-game-chess`
+**Module**: `jgame-games/jgame-game-chess`
+
+![Chess in action](../images/chess-javafx.png)
 
 ---
 
 ## Overview
 
-Classic Chess implementation supporting two-player gameplay with full rule enforcement, including castling, en passant, and checkmate detection.
+Classic two-player Chess implementation with full rule enforcement, animated JavaFX UI (`ChessFXPanel`), Swing plugin panel (`ChessPanel`), and pluggable AI opponents (`ChessMinimaxAI` with Alpha-Beta pruning and `RandomAI`).
 
 ---
 
-## Rules
+## Rules Supported
 
-### Objective
-
-Checkmate the opponent's King.
-
-### Pieces
-
-| Piece | Movement |
-|-------|----------|
-| King | One square in any direction |
-| Queen | Any number of squares horizontally, vertically, or diagonally |
-| Rook | Any number of squares horizontally or vertically |
-| Bishop | Any number of squares diagonally |
-| Knight | L-shape: 2 squares in one direction, 1 perpendicular |
-| Pawn | Forward 1 (or 2 from start), captures diagonally |
-
-### Special Moves
-
-- **Castling**: King moves 2 squares toward rook, rook moves to other side
-- **En Passant**: Pawn captures enemy pawn that just moved 2 squares
-- **Promotion**: Pawn reaching 8th rank promotes to any piece
+- **Standard Piece Movement**: King, Queen, Rook, Bishop, Knight, Pawn.
+- **Special Moves**:
+  - **Castling** (kingside and queenside): Validates unmoved King and Rook, intact corner Rook, clear path, not in check, and not passing through check.
+  - **En Passant**: Validated including discovered-check simulation.
+  - **Pawn Promotion**: Promotes to Queen, Rook, Bishop, or Knight upon reaching the 8th/1st rank.
+- **Game End Detection**: Check, Checkmate, Stalemate, and Resignation.
 
 ---
 
-## Class Structure
+## Key Classes
 
-### ChessRules
+### `ChessRules` (`org.jgame.logic.games.chess`)
 
-Main game logic class extending `AbstractGame`.
-
-```java
-public class ChessRules extends AbstractGame {
-    
-    public void initializeGame();
-    public boolean isValidMove(String from, String to);
-    public void makeMove(String from, String to);
-    public boolean isCheck();
-    public boolean isCheckmate();
-    public boolean isStalemate();
-}
-```
-
-### Key Methods
-
-| Method | Description |
-|--------|-------------|
-| `initializeGame()` | Sets up board with pieces in starting positions |
-| `isValidMove(from, to)` | Validates move against piece rules and game state |
-| `makeMove(from, to)` | Executes move, updates board, switches turn |
-| `isCheck()` | Returns true if current player's king is in check |
-| `isCheckmate()` | Returns true if current player has no valid moves while in check |
-| `getPiece(position)` | Gets piece at board position |
-
----
-
-## UI Component
-
-### ChessFXPanel
-
-JavaFX panel rendering the chess board and handling user interaction.
-
-```java
-public class ChessFXPanel extends BorderPane {
-    
-    public ChessFXPanel(ChessRules rules);
-    
-    // CSS Classes for TestFX
-    // .chess-board - Main board container
-    // .square-{a1-h8} - Individual squares
-    // .piece-king, .piece-queen, etc. - Pieces
-    // .selected - Currently selected square
-    // .valid-move - Highlighted valid moves
-}
-```
-
----
-
-## i18n Keys
-
-```properties
-game.chess=Chess
-game.chess.desc=Classic 2-player strategy
-chess.check=Check!
-chess.checkmate=Checkmate!
-chess.stalemate=Stalemate
-chess.draw=Draw
-chess.white.turn=White's turn
-chess.black.turn=Black's turn
-chess.promotion=Choose promotion piece
-chess.castling=Castling
-```
-
----
-
-## Plugin Configuration
-
-`plugin.json`:
-
-```json
-{
-  "id": "chess",
-  "name": "Chess",
-  "version": "1.0",
-  "author": "JGame Team",
-  "description": "Classic Chess",
-  "minPlayers": 2,
-  "maxPlayers": 2,
-  "rulesClass": "org.jgame.logic.games.chess.ChessRules",
-  "panelClass": "org.jgame.logic.games.chess.ChessFXPanel"
-}
-```
-
----
-
-## Example Usage
+Extends `AbstractBoardGame`.
 
 ```java
 ChessRules chess = new ChessRules();
 chess.addPlayer(new GameUser("White"));
 chess.addPlayer(new GameUser("Black"));
-chess.startGame();
 
-// White's opening move
-chess.makeMove("e2", "e4");
-
-// Black responds
-chess.makeMove("e7", "e5");
+// Execute moves with ChessMove(fromRow, fromCol, toRow, toCol)
+chess.makeMove(new ChessMove(6, 4, 4, 4)); // e2 -> e4
+chess.makeMove(new ChessMove(1, 4, 3, 4)); // e7 -> e5
 ```
+
+| Method | Description |
+|---|---|
+| `initialize()` / `initializeGame()` | Resets board, turn, castling rights, and game-over state |
+| `isValidMove(ChessMove)` | Validates piece movement, promotion rules, and king safety |
+| `makeMove(ChessMove)` | Executes move, updates special-move state, switches turn, checks game end |
+| `isInCheck(ChessPiece.Color)` | Returns `true` if the specified color's king is under attack |
+| `isFinished()` / `getWinner()` | Checks game termination and winner (`null` on stalemate) |
+| `toGameState()` | Serializes current board, turn, check status, and legal actions for AI |
+
+### `ChessMinimaxAI`
+
+Extends `MinimaxAI` with perspective-aware material + checkmate/stalemate evaluation (supports playing as either White or Black).
+
+### `ChessFXPanel`
+
+JavaFX `BorderPane` rendering the 8×8 board, piece sprites, move animations (`TranslateTransition`), promotion dialog, New Game / Resign controls, and asynchronous AI turn execution.

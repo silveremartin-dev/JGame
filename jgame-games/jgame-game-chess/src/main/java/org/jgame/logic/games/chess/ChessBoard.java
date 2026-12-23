@@ -53,6 +53,16 @@ public class ChessBoard extends AbstractBoard {
     }
 
     /**
+     * Resets the board to the standard starting position.
+     */
+    public void reset() {
+        for (int r = 0; r < 8; r++) {
+            Arrays.fill(board[r], null);
+        }
+        setupStartingPosition();
+    }
+
+    /**
      * Sets up the standard starting position.
      */
     private void setupStartingPosition() {

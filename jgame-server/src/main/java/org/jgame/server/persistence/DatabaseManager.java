@@ -7,6 +7,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -43,7 +44,7 @@ public class DatabaseManager {
     private static volatile DatabaseManager instance;
 
     private HikariDataSource dataSource;
-    private boolean initialized = false;
+    private volatile boolean initialized = false;
 
     // Private constructor for Singleton
     private DatabaseManager() {
@@ -79,15 +80,19 @@ public class DatabaseManager {
         }
 
         try {
-            // Load H2 driver
-            Class.forName("org.h2.Driver");
-
             // Load configuration
             String url = getConfig("JGAME_DB_URL", "db.url", DEFAULT_URL);
             String user = getConfig("JGAME_DB_USER", "db.user", DEFAULT_USER);
             String password = getConfig("JGAME_DB_PASSWORD", "db.password", DEFAULT_PASSWORD);
 
-            LOGGER.info("Database URL: " + url + " (from " +
+            if (url.startsWith("jdbc:h2:")) {
+                Class.forName("org.h2.Driver");
+            } else if (url.startsWith("jdbc:postgresql:")) {
+                Class.forName("org.postgresql.Driver");
+            }
+
+            String sanitizedUrl = url.replaceAll("(?i)(password|pwd)=[^;&]+", "$1=***");
+            LOGGER.info("Database URL: " + sanitizedUrl + " (from " +
                     (System.getenv("JGAME_DB_URL") != null ? "environment" : "config/default") + ")");
 
             // Load performance properties
@@ -213,7 +218,7 @@ public class DatabaseManager {
                 throw new SQLException("schema.sql not found in resources");
             }
 
-            String schema = new BufferedReader(new InputStreamReader(is))
+            String schema = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))
                     .lines()
                     .filter(line -> !line.trim().startsWith("--"))
                     .collect(Collectors.joining("\n"));
@@ -282,11 +287,15 @@ public class DatabaseManager {
      */
     public String getPoolStats() {
         if (dataSource != null && !dataSource.isClosed()) {
-            return String.format("Pool[active=%d, idle=%d, total=%d, waiting=%d]",
-                    dataSource.getHikariPoolMXBean().getActiveConnections(),
-                    dataSource.getHikariPoolMXBean().getIdleConnections(),
-                    dataSource.getHikariPoolMXBean().getTotalConnections(),
-                    dataSource.getHikariPoolMXBean().getThreadsAwaitingConnection());
+            var mxBean = dataSource.getHikariPoolMXBean();
+            if (mxBean != null) {
+                return String.format("Pool[active=%d, idle=%d, total=%d, waiting=%d]",
+                        mxBean.getActiveConnections(),
+                        mxBean.getIdleConnections(),
+                        mxBean.getTotalConnections(),
+                        mxBean.getThreadsAwaitingConnection());
+            }
+            return "Pool[initialized, metrics unavailable]";
         }
         return "Pool[not initialized]";
     }

@@ -1,25 +1,32 @@
 # JGame REST API Guide
 
-**Version**: 2.1  
-**Last Updated**: September 2026
+**Version**: 2.2  
+**Last Updated**: December 2026
 
 ---
 
 ## Overview
 
-JGame provides a high-performance RESTful API for user authentication, game catalog discovery, real-time lobbies, ratings, user profiles, and persistent leaderboards. The server is built with Javalin 6 and uses JWT (HMAC-SHA256) for stateful token validation and revocation.
+JGame provides a RESTful API built with **Javalin 6** for user authentication, game catalog discovery, ratings, user profiles, and leaderboards. Protected endpoints use **JWT (HMAC-SHA256)** with server-side token revocation via `TokenBlacklist`.
 
 ## Base URL
 
+```text
+http://localhost:8080
 ```
-http://localhost:8080/api
-```
+
+All API endpoints are mounted under `/api` (except `/health`).
 
 ---
 
 ## Authentication & Session Management
 
 ### Register User
+
+Rate-limited to 5 attempts per minute per IP.
+- **Username**: 3–32 characters (`[a-zA-Z0-9_]`)
+- **Password**: 8 characters minimum, 72 UTF-8 bytes maximum (BCrypt limit), must contain at least one letter and one digit
+- **Email**: Optional; validated if provided
 
 ```http
 POST /api/auth/register
@@ -43,6 +50,8 @@ Content-Type: application/json
 
 ### Login
 
+Rate-limited to 5 attempts per minute per IP.
+
 ```http
 POST /api/auth/login
 Content-Type: application/json
@@ -62,9 +71,9 @@ Content-Type: application/json
 }
 ```
 
-### Logout (Authenticated)
+### Logout
 
-Revokes the active JWT token and registers it in the server-side `TokenBlacklist`.
+Revokes the supplied Bearer JWT in the server-side `TokenBlacklist` (O(1) lookup, automatic expiration cleanup).
 
 ```http
 POST /api/auth/logout
@@ -79,9 +88,9 @@ Authorization: Bearer <token>
 }
 ```
 
-### Using JWT Token
+### Using JWT Tokens
 
-Include the token in the `Authorization` header for protected endpoints:
+Include the token in the `Authorization` header for all protected routes (`/api/user/*`, `/api/ratings/*`, `/api/scores/*`):
 
 ```http
 Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
@@ -89,7 +98,7 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 ---
 
-## User Profile & Stats (Authenticated)
+## User Profile & Stats (JWT Required)
 
 ### Get Profile
 
@@ -109,6 +118,8 @@ Authorization: Bearer <token>
 ```
 
 ### Update Profile
+
+Updates `email` and/or `password`. Blank values are rejected with `400 Bad Request`. Changing the password automatically revokes all previously issued tokens for the user.
 
 ```http
 PUT /api/user/profile
@@ -148,16 +159,18 @@ Authorization: Bearer <token>
     "wins": 15,
     "losses": 8,
     "totalTime": "PT1H30M",
-    "lastPlayed": "2026-09-15T10:00:00Z"
+    "lastPlayed": "2026-12-23T10:00:00Z"
   }
 ]
 ```
 
 ---
 
-## Game Discovery
+## Game Discovery (Public)
 
 ### List All Games
+
+Supports optional search (`q`) and sorting (`sort=name`).
 
 ```http
 GET /api/games?sort=name&q=chess
@@ -187,11 +200,13 @@ GET /api/games?sort=name&q=chess
 GET /api/games/{gameId}
 ```
 
+Returns `200 OK` with the `GameDescriptor`, or `404 Not Found` (`{"error": "Game not found"}`).
+
 ---
 
 ## Ratings & Reviews
 
-### Get Game Ratings
+### Get Game Ratings (Public)
 
 ```http
 GET /api/games/{gameId}/ratings
@@ -207,8 +222,8 @@ GET /api/games/{gameId}/ratings
       "gameId": "chess",
       "stars": 5,
       "comment": "Superb implementation!",
-      "createdAt": "2026-09-15T09:30:00Z",
-      "updatedAt": "2026-09-15T09:30:00Z"
+      "createdAt": "2026-12-23T09:30:00Z",
+      "updatedAt": "2026-12-23T09:30:00Z"
     }
   ],
   "average": 4.8,
@@ -216,9 +231,9 @@ GET /api/games/{gameId}/ratings
 }
 ```
 
-### Submit Rating (Authenticated)
+### Submit Rating (JWT Required)
 
-Comments are sanitized automatically against HTML/script injection.
+Comments are sanitized via `HtmlSanitizer` and truncated to 500 characters. `stars` must be between `1` and `5`.
 
 ```http
 POST /api/ratings/{gameId}
@@ -231,21 +246,43 @@ Content-Type: application/json
 }
 ```
 
-### Delete Rating (Authenticated)
+**Response** (`201 Created`): Returns the created `GameRating`.
+
+### Update Rating (JWT Required)
+
+```http
+PUT /api/ratings/{gameId}
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "stars": 4,
+  "comment": "Updated review"
+}
+```
+
+**Response**: `200 OK` with the updated `GameRating`, or `404 Not Found` if no rating exists for the user.
+
+### Delete Rating (JWT Required)
 
 ```http
 DELETE /api/ratings/{gameId}
 Authorization: Bearer <token>
 ```
 
+**Response**: `204 No Content` on success, or `404 Not Found`.
+
 ---
 
-## Leaderboards
+## Leaderboards (JWT Required)
 
 ### Get Game Leaderboard
 
+`limit` defaults to `10` and is clamped to `[1, 100]`.
+
 ```http
 GET /api/scores/{gameId}/leaderboard?limit=10
+Authorization: Bearer <token>
 ```
 
 **Response** (`200 OK`):
@@ -265,18 +302,32 @@ GET /api/scores/{gameId}/leaderboard?limit=10
 
 ---
 
+## Health Check (Public)
+
+```http
+GET /health
+```
+
+**Response** (`200 OK`, `text/plain`):
+
+```text
+OK
+```
+
+---
+
 ## Error Handling & Status Codes
 
 | Status Code | Description |
 |---|---|
 | `200 OK` | Request succeeded |
 | `201 Created` | Resource created |
-| `204 No Content` | Action succeeded with no body |
-| `400 Bad Request` | Validation failure or malformed payload |
+| `204 No Content` | Deletion succeeded with empty body |
+| `400 Bad Request` | Validation failure or malformed JSON payload |
 | `401 Unauthorized` | Missing, invalid, or revoked JWT token |
-| `404 Not Found` | Requested game, rating or resource not found |
+| `404 Not Found` | Requested game, rating, or route not found |
 | `409 Conflict` | Username already registered |
-| `429 Too Many Requests` | Rate limit exceeded (brute-force defense) |
+| `429 Too Many Requests` | Rate limit exceeded |
 | `500 Internal Server Error` | Unhandled server error |
 
 **Standard Error Format**:
@@ -296,7 +347,9 @@ GET /api/scores/{gameId}/leaderboard?limit=10
 ```java
 GameApiClient client = new GameApiClient("http://localhost:8080");
 client.login("player1", "Password123!").thenAccept(res -> {
-    System.out.println("Logged in with token: " + res.token());
+    if (res.success()) {
+        System.out.println("Logged in as: " + res.username());
+    }
 });
 ```
 
@@ -307,4 +360,3 @@ const api = new JGameAPI("http://localhost:8080");
 await api.login("player1", "Password123!");
 const games = await api.getGames();
 ```
-

@@ -1,39 +1,42 @@
 # JGame Server Dockerfile
 # Authors: Google Gemini (Antigravity), Silvere Martin-Michiellot
 
-FROM eclipse-temurin:21-jdk-alpine AS builder
+FROM maven:3.9-eclipse-temurin-25 AS builder
 
 WORKDIR /app
 COPY pom.xml .
 COPY jgame-core/pom.xml jgame-core/
-COPY jgame-persistence/pom.xml jgame-persistence/
 COPY jgame-server/pom.xml jgame-server/
+COPY jgame-client-java/pom.xml jgame-client-java/
 COPY jgame-games/pom.xml jgame-games/
+COPY jgame-games/jgame-game-chess/pom.xml jgame-games/jgame-game-chess/
+COPY jgame-games/jgame-game-checkers/pom.xml jgame-games/jgame-game-checkers/
+COPY jgame-games/jgame-game-goose/pom.xml jgame-games/jgame-game-goose/
+COPY jgame-games/jgame-game-solitaire/pom.xml jgame-games/jgame-game-solitaire/
 
-# Download dependencies first (cached layer)
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn dependency:go-offline -B
-
-# Copy source and build
+# Copy source and build server + dependencies
 COPY . .
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn package -DskipTests -pl jgame-core,jgame-persistence,jgame-server -am
+    mvn package dependency:copy-dependencies -DskipTests -pl jgame-server -am -B
 
 # Runtime image
-FROM eclipse-temurin:21-jre-alpine
+FROM eclipse-temurin:25-jre-alpine
+
+RUN addgroup -S jgame && adduser -S -G jgame -u 10001 jgame
 
 WORKDIR /app
 
-# Copy JARs
-COPY --from=builder /app/jgame-server/target/*.jar app.jar
-COPY --from=builder /app/jgame-core/target/*.jar libs/
-COPY --from=builder /app/jgame-persistence/target/*.jar libs/
+# Copy server JAR and runtime dependencies
+COPY --from=builder /app/jgame-server/target/jgame-server-*.jar /app/app.jar
+COPY --from=builder /app/jgame-server/target/dependency/*.jar /app/libs/
 
-# Create data directory
-RUN mkdir -p /app/data /app/plugins
+# Create writable data & plugins directories
+RUN mkdir -p /app/data /app/plugins /app/logs && chown -R jgame:jgame /app
+
+USER jgame
 
 EXPOSE 8080
 
 ENV JAVA_OPTS="-Xmx512m"
 
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -cp /app/app.jar:/app/libs/* org.jgame.server.JGameServer"]

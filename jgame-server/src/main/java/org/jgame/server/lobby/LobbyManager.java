@@ -25,6 +25,7 @@ package org.jgame.server.lobby;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.jgame.server.chat.ChatManager;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -63,24 +64,27 @@ public class LobbyManager {
      * Creates a new lobby atomically.
      */
     public GameLobby createLobby(String gameId, String hostId, String name, int maxPlayers) {
-        // First check if user is already in a lobby
-        if (userToLobby.containsKey(hostId)) {
+        if (hostId == null || gameId == null) {
+            return null;
+        }
+        String id = UUID.randomUUID().toString().substring(0, 8);
+
+        // Atomically reserve user slot before creating lobby
+        if (userToLobby.putIfAbsent(hostId, id) != null) {
             logger.warn("User {} already in a lobby", hostId);
             return null;
         }
 
-        String id = UUID.randomUUID().toString().substring(0, 8);
         GameLobby lobby = new GameLobby(id, gameId, hostId, name, maxPlayers);
 
         // Atomic put - only succeeds if key doesn't exist
         GameLobby existing = lobbies.putIfAbsent(id, lobby);
         if (existing != null) {
-            // Extremely rare UUID collision
+            userToLobby.remove(hostId, id);
             logger.error("Lobby ID collision: {}", id);
             return null;
         }
 
-        userToLobby.put(hostId, id);
         logger.info("Created lobby {} for game {}", id, gameId);
         return lobby;
     }
@@ -104,8 +108,11 @@ public class LobbyManager {
      * Joins a lobby atomically to prevent race conditions.
      */
     public boolean joinLobby(String lobbyId, String userId, String password) {
-        // Check if user is already in a lobby
-        if (userToLobby.containsKey(userId)) {
+        if (lobbyId == null || userId == null) {
+            return false;
+        }
+        // Atomically reserve user slot first to prevent concurrent multi-join or stale mapping
+        if (userToLobby.putIfAbsent(userId, lobbyId) != null) {
             logger.warn("User {} already in a lobby", userId);
             return false;
         }
@@ -127,8 +134,9 @@ public class LobbyManager {
         });
 
         if (success[0]) {
-            userToLobby.put(userId, lobbyId);
             logger.info("User {} joined lobby {}", userId, lobbyId);
+        } else {
+            userToLobby.remove(userId, lobbyId);
         }
         return success[0];
     }
@@ -137,6 +145,9 @@ public class LobbyManager {
      * Leaves a lobby atomically.
      */
     public void leaveLobby(String userId) {
+        if (userId == null) {
+            return;
+        }
         String lobbyId = userToLobby.remove(userId);
         if (lobbyId != null) {
             // Use compute for atomic check-and-remove
@@ -149,8 +160,9 @@ public class LobbyManager {
                 if (lobby.getPlayerCount() == 0 || userId.equals(lobby.getHostId())) {
                     logger.info("Lobby {} removed (empty or host left)", lobbyId);
                     for (String remainingPlayer : lobby.getPlayers()) {
-                        userToLobby.remove(remainingPlayer);
+                        userToLobby.remove(remainingPlayer, lobbyId);
                     }
+                    ChatManager.getInstance().clearLobby(lobbyId);
                     return null; // Remove from map
                 }
                 return lobby;

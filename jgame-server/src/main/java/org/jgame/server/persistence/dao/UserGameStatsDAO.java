@@ -199,24 +199,24 @@ public class UserGameStatsDAO {
      * @throws SQLException if database error occurs
      */
     public int getUserRank(String userId, String gameId) throws SQLException {
+        Optional<GameScore> userStats = getStats(userId, gameId);
+        if (userStats.isEmpty()) {
+            return 0;
+        }
+        long userPoints = userStats.get().points();
+
         String sql = """
                 SELECT COUNT(*) + 1
                 FROM user_game_stats s1
                 WHERE s1.game_type = ?
-                AND s1.total_points > (
-                    SELECT COALESCE(s2.total_points, 0)
-                    FROM user_game_stats s2
-                    JOIN users u ON s2.user_id = u.id
-                    WHERE u.username = ? AND s2.game_type = ?
-                )
+                AND s1.total_points > ?
                 """;
 
         try (Connection conn = dbManager.getConnectionInternal();
                 PreparedStatement stmt = conn.prepareStatement(sql)) {
 
             stmt.setString(1, gameId);
-            stmt.setString(2, userId);
-            stmt.setString(3, gameId);
+            stmt.setLong(2, userPoints);
 
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {

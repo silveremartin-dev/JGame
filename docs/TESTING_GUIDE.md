@@ -1,22 +1,28 @@
 # JGame Testing Guide
 
-**Version**: 1.0  
-**Last Updated**: January 2026
+**Version**: 2.0  
+**Last Updated**: December 2026
 
 ---
 
 ## Overview
 
-JGame uses JUnit 5 for unit and integration tests, and TestFX for JavaFX UI tests.
+JGame uses **JUnit 5** and **Mockito** for unit and integration tests, **TestFX** (with Monocle headless support) for JavaFX UI tests, and **JaCoCo** for code coverage reporting across all 9 Maven modules.
 
 ---
 
 ## Running Tests
 
-### All Tests
+### All Modules
 
 ```bash
-mvn test
+mvn clean test
+```
+
+### Headless UI Tests (CI / No Display)
+
+```bash
+mvn test -Dtestfx.headless=true -Dheadless=true
 ```
 
 ### Specific Module
@@ -24,213 +30,69 @@ mvn test
 ```bash
 mvn test -pl jgame-core
 mvn test -pl jgame-server
+mvn test -pl jgame-client-java
 mvn test -pl jgame-games/jgame-game-chess
+mvn test -pl jgame-games/jgame-game-checkers
+mvn test -pl jgame-games/jgame-game-goose
+mvn test -pl jgame-games/jgame-game-solitaire
 ```
 
-### Single Test Class
+### Single Test Class or Method
 
 ```bash
 mvn test -Dtest=ChessRulesTest
+mvn test -Dtest=CheckersUITest#testGameReset
 ```
 
-### Skip Tests
+---
+
+## Code Coverage (JaCoCo)
+
+JaCoCo runs automatically during `mvn test` and generates HTML reports for every module:
 
 ```bash
-mvn install -DskipTests
+mvn clean test
 ```
+
+Open `<module>/target/site/jacoco/index.html` to inspect line and branch coverage.
 
 ---
 
-## Test Structure
+## Test Categories
 
-```
-src/test/java/
-├── org/jgame/
-│   ├── ai/                    # AI algorithm tests
-│   │   ├── MinimaxAITest.java
-│   │   └── RandomAITest.java
-│   ├── integration/           # Integration tests
-│   │   └── CoreIntegrationTest.java
-│   ├── logic/                 # Game logic tests
-│   │   ├── TournamentTest.java
-│   │   ├── engine/
-│   │   │   ├── GameActionTest.java
-│   │   │   └── GameStateTest.java
-│   │   └── exceptions/
-│   ├── model/                 # Model tests
-│   │   ├── GameRatingTest.java
-│   │   └── GameScoreTest.java
-│   └── util/                  # Utility tests
-│       ├── I18nTest.java
-│       └── ImageLoaderTest.java
-```
+### 1. Core Logic & AI Tests (`jgame-core`)
+- `MinimaxAITest`, `RandomAITest`
+- `GameStateTest`, `GameActionTest`, `TournamentTest`, `GameplayTest`
+- `GameRatingTest`, `GameScoreTest`
+- `I18nTest`, `ImageLoaderTest`, `PasswordEncoderSingletonTest`
 
----
+### 2. Server & Security Tests (`jgame-server`)
+- `JwtAuthHandlerTest`, `TokenBlacklistTest`, `RateLimiterTest`
+- `HtmlSanitizerTest`, `InputValidatorTest`
+- `GameLobbyTest`, `LobbyManagerTest`, `ChatManagerTest`
+- DAO & controller tests against embedded H2
 
-## Test Types
+### 3. Game Engine & UI Tests (`jgame-games/*`)
+- **Chess**: `ChessRulesTest`, `ChessUITest`
+- **Checkers**: `CheckersRulesTest`, `CheckersUITest`
+- **Goose**: `GooseRulesTest`, `GooseUITest`
+- **Solitaire**: `SolitaireUITest`
 
-### Unit Tests
-
-Test individual classes in isolation:
-
-```java
-@Test
-void testPawnMovement() {
-    ChessRules game = new ChessRules();
-    game.initializeGame();
-    
-    assertTrue(game.isValidMove("e2", "e4"));
-    assertFalse(game.isValidMove("e2", "e5")); // Invalid
-}
-```
-
-### Integration Tests
-
-Test component interactions:
-
-```java
-@Test
-void testGameFlow() {
-    ChessRules game = new ChessRules();
-    game.addPlayer(new GameUser("white"));
-    game.addPlayer(new GameUser("black"));
-    game.startGame();
-    
-    game.makeMove("e2", "e4");
-    assertEquals("black", game.getCurrentPlayer().getName());
-}
-```
-
-### UI Tests (TestFX)
-
-Test JavaFX components:
-
-```java
-public class ChessUITest extends BaseUITest {
-    
-    @Override
-    protected void setupStage(Stage stage) {
-        ChessRules game = new ChessRules();
-        ChessFXPanel panel = new ChessFXPanel(game);
-        stage.setScene(new Scene(panel, 800, 600));
-    }
-    
-    @Test
-    void testBoardRendering() {
-        assertNotNull(lookup(".chess-board").query());
-    }
-    
-    @Test
-    void testPieceClick() {
-        clickOn(".square-e2");
-        assertTrue(lookup(".selected").query() != null);
-    }
-}
-```
+### 4. Desktop Client Tests (`jgame-client-java`)
+- `ClientDiscoveryTest` (verifies local game instantiation)
+- `ClientUITest` (verifies JavaFX startup and automatic offline fallback)
 
 ---
 
-## BaseUITest
+## Writing UI Tests (TestFX)
 
-All UI tests extend `BaseUITest` which provides:
-
-- JavaFX toolkit initialization
-- Stage setup lifecycle
-- Helper methods for TestFX
-
-```java
-public abstract class BaseUITest extends ApplicationTest {
-    
-    protected abstract void setupStage(Stage stage) throws Exception;
-    
-    @Override
-    public void start(Stage stage) throws Exception {
-        setupStage(stage);
-        stage.show();
-    }
-    
-    protected void waitFor(int millis) {
-        sleep(millis);
-    }
-}
-```
-
----
-
-## CSS Selectors for UI Tests
-
-Use CSS style classes for reliable element selection:
-
-| Selector | Component |
-|----------|-----------|
-| `.chess-board` | Chess board container |
-| `.square-{pos}` | Board square (e.g., `.square-e4`) |
-| `.piece-{type}` | Chess piece (e.g., `.piece-king`) |
-| `.roll-dice-button` | Goose dice button |
-| `.current-player` | Turn indicator |
-
----
-
-## Test Coverage
-
-Target: **>95% coverage** for critical logic
-
-### Generate Coverage Report
-
-```bash
-mvn jacoco:report
-```
-
-Report location: `target/site/jacoco/index.html`
-
----
-
-## Writing Good Tests
-
-### Do's
-
-- ✅ Test one thing per test method
-- ✅ Use descriptive test names
-- ✅ Set up test data in `@BeforeEach`
-- ✅ Clean up resources in `@AfterEach`
-- ✅ Test edge cases and error conditions
-
-### Don'ts
-
-- ❌ Don't test multiple behaviors in one test
-- ❌ Don't depend on test execution order
-- ❌ Don't use Thread.sleep() (use TestFX waitFor)
-- ❌ Don't hardcode paths or URLs
-
----
-
-## Mocking
-
-Use Mockito for mocking dependencies:
-
-```java
-@Mock
-private GameApiClient mockClient;
-
-@BeforeEach
-void setup() {
-    MockitoAnnotations.openMocks(this);
-    when(mockClient.getGames()).thenReturn(List.of(testGame));
-}
-```
+- Extend `BaseUITest` (from `jgame-core` test-jar) for JavaFX lifecycle management.
+- Avoid `Thread.sleep()` — use TestFX `WaitForAsyncUtils.waitForFxEvents()`.
+- Ensure JavaFX panels cancel pending animations (`TranslateTransition`) and background `Task`s when detached from the scene or reset via `New Game`, preventing delayed exceptions across tests.
 
 ---
 
 ## Troubleshooting
 
-### UI Tests Failing
-
-1. Ensure JavaFX is on module path
-2. Check for headless mode: `-Dtestfx.headless=true`
-3. Verify CSS selectors match actual classes
-
-### Tests Hanging
-
-1. Check for infinite loops
-2. Ensure UI events complete
-3. Use timeouts: `@Timeout(10)`
+- **Missing updated module classes when running `-pl`**: Run `mvn install -DskipTests -pl jgame-core` (or build from the root) before running single-module tests on downstream modules.
+- **Headless mode**: Pass `-Dtestfx.headless=true -Dheadless=true` in CI environments without a display server.

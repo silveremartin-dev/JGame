@@ -64,6 +64,9 @@ public class CheckersFXPanel extends BorderPane {
 
     private int selectedRow = -1;
     private int selectedCol = -1;
+    private boolean animating = false;
+    private TranslateTransition activeAnimation;
+    private Task<GameAction> activeAiTask;
 
     public CheckersFXPanel(CheckersRules rules) {
         this.rules = rules;
@@ -71,6 +74,19 @@ public class CheckersFXPanel extends BorderPane {
         this.statusLabel = new Label("Player 1's turn");
 
         setupUI();
+        sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene == null) {
+                if (activeAnimation != null) {
+                    activeAnimation.stop();
+                    activeAnimation = null;
+                }
+                animating = false;
+                if (activeAiTask != null && activeAiTask.isRunning()) {
+                    activeAiTask.cancel();
+                }
+                activeAiTask = null;
+            }
+        });
         render();
     }
 
@@ -114,13 +130,17 @@ public class CheckersFXPanel extends BorderPane {
     }
 
     private void handleClick(int row, int col) {
-        if (rules.isFinished())
+        if (rules.isFinished() || animating)
             return;
 
         // Prevent interaction if it's an AI's turn
-        PlayerInterface currentPlayer = rules.getPlayers().get(rules.getCurrentPlayer() - 1);
-        if (currentPlayer instanceof GamePlayer gp && gp.getUser().getPlayerType() == GameUser.PlayerType.ARTIFICIAL) {
-            return;
+        int turnIdx = rules.getCurrentPlayer() - 1;
+        if (turnIdx >= 0 && turnIdx < rules.getPlayers().size()) {
+            PlayerInterface currentPlayer = rules.getPlayers().get(turnIdx);
+            if (currentPlayer instanceof GamePlayer gp
+                    && gp.getUser().getPlayerType() == GameUser.PlayerType.ARTIFICIAL) {
+                return;
+            }
         }
 
         if (selectedRow == -1) {
@@ -138,6 +158,10 @@ public class CheckersFXPanel extends BorderPane {
             if (rules.isValidMove(move)) {
                 // Execute move with animation
                 animateMove(move, () -> {
+                    if (!rules.isValidMove(move)) {
+                        render();
+                        return;
+                    }
                     CheckersBoard boardBefore = rules.getCheckersBoard().copy();
                     boolean turnComplete = rules.makeMove(move);
 
@@ -219,14 +243,21 @@ public class CheckersFXPanel extends BorderPane {
                 double deltaX = (move.getToCol() - move.getFromCol()) * SQUARE_SIZE;
                 double deltaY = (move.getToRow() - move.getFromRow()) * SQUARE_SIZE;
 
+                animating = true;
                 TranslateTransition transition = new TranslateTransition(Duration.millis(300), finalPieceNode);
                 transition.setByX(deltaX);
                 transition.setByY(deltaY);
                 transition.setOnFinished(e -> {
+                    if (activeAnimation != transition) {
+                        return;
+                    }
+                    activeAnimation = null;
+                    animating = false;
                     finalPieceNode.setTranslateX(0);
                     finalPieceNode.setTranslateY(0);
                     onFinished.run();
                 });
+                activeAnimation = transition;
                 transition.play();
                 return;
             }
@@ -322,6 +353,15 @@ public class CheckersFXPanel extends BorderPane {
     }
 
     private void newGame() {
+        if (activeAnimation != null) {
+            activeAnimation.stop();
+            activeAnimation = null;
+        }
+        animating = false;
+        if (activeAiTask != null && activeAiTask.isRunning()) {
+            activeAiTask.cancel();
+        }
+        activeAiTask = null;
         rules.initGame();
         selectedRow = -1;
         selectedCol = -1;
@@ -338,28 +378,36 @@ public class CheckersFXPanel extends BorderPane {
         if (rules.isFinished())
             return;
 
-        PlayerInterface currentPlayer = rules.getPlayers().get(rules.getCurrentPlayer() - 1);
+        int turnIdx = rules.getCurrentPlayer() - 1;
+        if (turnIdx < 0 || turnIdx >= rules.getPlayers().size())
+            return;
+
+        PlayerInterface currentPlayer = rules.getPlayers().get(turnIdx);
         if (currentPlayer instanceof GamePlayer gp && gp.getUser().getPlayerType() == GameUser.PlayerType.ARTIFICIAL) {
             String aiType = gp.getUser().getLogin();
             GameAI ai = aiType.equals("AI_MINIMAX") ? new CheckersMinimaxAI(3) : new RandomAI();
 
             updateStatus(ai.getName() + " is thinking...");
+            final org.jgame.logic.engine.GameState stateSnapshot = rules.toGameState();
 
             Task<GameAction> aiTask = new Task<>() {
                 @Override
                 protected GameAction call() {
-                    return ai.computeMove(rules.toGameState());
+                    return ai.computeMove(stateSnapshot);
                 }
             };
+            this.activeAiTask = aiTask;
 
             aiTask.setOnSucceeded(event -> {
+                if (this.activeAiTask != aiTask)
+                    return;
                 GameAction action = aiTask.getValue();
-                if (action != null) {
+                if (action != null && !rules.isFinished()) {
                     Platform.runLater(() -> {
-                        int fromRow = (int) action.parameters().get("fromRow");
-                        int fromCol = (int) action.parameters().get("fromCol");
-                        int toRow = (int) action.parameters().get("toRow");
-                        int toCol = (int) action.parameters().get("toCol");
+                        int fromRow = ((Number) action.parameters().get("fromRow")).intValue();
+                        int fromCol = ((Number) action.parameters().get("fromCol")).intValue();
+                        int toRow = ((Number) action.parameters().get("toRow")).intValue();
+                        int toCol = ((Number) action.parameters().get("toCol")).intValue();
                         CheckersMove move = new CheckersMove(fromRow, fromCol, toRow, toCol);
 
                         animateMove(move, () -> {
@@ -371,7 +419,9 @@ public class CheckersFXPanel extends BorderPane {
                 }
             });
 
-            new Thread(aiTask).start();
+            Thread t = new Thread(aiTask, "Checkers-AI");
+            t.setDaemon(true);
+            t.start();
         }
     }
 }

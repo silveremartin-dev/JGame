@@ -24,16 +24,24 @@
 package org.jgame.client;
 
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonDeserializer;
+import com.google.gson.JsonPrimitive;
+import com.google.gson.JsonSerializer;
 import com.google.gson.reflect.TypeToken;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.jgame.model.GameScore;
 
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -47,11 +55,21 @@ import java.util.concurrent.CompletableFuture;
 public class GameApiClient {
 
     private static final Logger logger = LogManager.getLogger(GameApiClient.class);
-    private static final Gson gson = new Gson();
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
+    private static final Gson gson = new GsonBuilder()
+            .registerTypeAdapter(Instant.class,
+                    (JsonSerializer<Instant>) (src, t, ctx) -> new JsonPrimitive(src.toString()))
+            .registerTypeAdapter(Instant.class,
+                    (JsonDeserializer<Instant>) (json, t, ctx) -> Instant.parse(json.getAsString()))
+            .registerTypeAdapter(Duration.class,
+                    (JsonSerializer<Duration>) (src, t, ctx) -> new JsonPrimitive(src.toString()))
+            .registerTypeAdapter(Duration.class,
+                    (JsonDeserializer<Duration>) (json, t, ctx) -> Duration.parse(json.getAsString()))
+            .create();
 
     private final HttpClient httpClient;
     private String baseUrl;
-    private String authToken;
+    private volatile String authToken;
 
     public GameApiClient(String serverUrl) {
         this.baseUrl = serverUrl.endsWith("/") ? serverUrl.substring(0, serverUrl.length() - 1) : serverUrl;
@@ -71,10 +89,11 @@ public class GameApiClient {
      * Registers a new user.
      */
     public CompletableFuture<ApiResponse> register(String username, String password, String email) {
-        String body = gson.toJson(Map.of(
-                "username", username,
-                "password", password,
-                "email", email != null ? email : ""));
+        Map<String, String> payload = new HashMap<>();
+        payload.put("username", username != null ? username : "");
+        payload.put("password", password != null ? password : "");
+        payload.put("email", email != null ? email : "");
+        String body = gson.toJson(payload);
 
         return post("/api/auth/register", body, false);
     }
@@ -83,18 +102,21 @@ public class GameApiClient {
      * Logs in a user.
      */
     public CompletableFuture<LoginResponse> login(String username, String password) {
-        String body = gson.toJson(Map.of(
-                "username", username,
-                "password", password));
+        Map<String, String> payload = new HashMap<>();
+        payload.put("username", username != null ? username : "");
+        payload.put("password", password != null ? password : "");
+        String body = gson.toJson(payload);
 
         return post("/api/auth/login", body, false)
                 .thenApply(response -> {
-                    if (response.success) {
+                    if (response.success && response.body != null && !response.body.isBlank()) {
                         LoginResponse loginResponse = gson.fromJson(response.body, LoginResponse.class);
-                        this.authToken = loginResponse.token;
-                        return loginResponse;
+                        if (loginResponse != null && loginResponse.token != null) {
+                            this.authToken = loginResponse.token;
+                            return loginResponse;
+                        }
                     }
-                    return new LoginResponse(null, null, response.error);
+                    return new LoginResponse(null, null, response.error != null ? response.error : "Invalid response");
                 });
     }
 
@@ -114,12 +136,14 @@ public class GameApiClient {
      */
     public CompletableFuture<List<GameInfo>> getGames() {
         return get("/api/games")
-                .thenApply(response -> {
+                .thenCompose(response -> {
                     if (response.success) {
-                        return gson.fromJson(response.body, new TypeToken<List<GameInfo>>() {
+                        List<GameInfo> games = gson.fromJson(response.body, new TypeToken<List<GameInfo>>() {
                         }.getType());
+                        return CompletableFuture.completedFuture(games != null ? games : List.of());
                     }
-                    return List.of();
+                    return CompletableFuture.failedFuture(
+                            new RuntimeException(response.error != null ? response.error : "Failed to fetch games"));
                 });
     }
 
@@ -129,9 +153,10 @@ public class GameApiClient {
     public CompletableFuture<List<GameScore>> getUserScores() {
         return get("/api/user/scores")
                 .thenApply(response -> {
-                    if (response.success) {
-                        return gson.fromJson(response.body, new TypeToken<List<GameScore>>() {
+                    if (response.success && response.body != null && !response.body.isBlank()) {
+                        List<GameScore> scores = gson.fromJson(response.body, new TypeToken<List<GameScore>>() {
                         }.getType());
+                        return scores != null ? scores : List.of();
                     }
                     return List.of();
                 });
@@ -141,11 +166,17 @@ public class GameApiClient {
      * Gets leaderboard for a game.
      */
     public CompletableFuture<List<GameScore>> getLeaderboard(String gameId, int limit) {
-        return get("/api/scores/" + gameId + "/leaderboard?limit=" + limit)
+        if (gameId == null || !gameId.matches("^[a-zA-Z0-9_-]+$")) {
+            return CompletableFuture.completedFuture(List.of());
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 100));
+        String encodedGameId = URLEncoder.encode(gameId, StandardCharsets.UTF_8);
+        return get("/api/scores/" + encodedGameId + "/leaderboard?limit=" + safeLimit)
                 .thenApply(response -> {
-                    if (response.success) {
-                        return gson.fromJson(response.body, new TypeToken<List<GameScore>>() {
+                    if (response.success && response.body != null && !response.body.isBlank()) {
+                        List<GameScore> scores = gson.fromJson(response.body, new TypeToken<List<GameScore>>() {
                         }.getType());
+                        return scores != null ? scores : List.of();
                     }
                     return List.of();
                 });
@@ -154,11 +185,13 @@ public class GameApiClient {
     private CompletableFuture<ApiResponse> get(String path) {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + path))
+                .timeout(REQUEST_TIMEOUT)
                 .GET()
                 .header("Content-Type", "application/json");
 
-        if (authToken != null) {
-            builder.header("Authorization", "Bearer " + authToken);
+        String token = this.authToken;
+        if (token != null) {
+            builder.header("Authorization", "Bearer " + token);
         }
 
         return httpClient.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString())
@@ -172,11 +205,13 @@ public class GameApiClient {
     private CompletableFuture<ApiResponse> post(String path, String body, boolean requiresAuth) {
         HttpRequest.Builder builder = HttpRequest.newBuilder()
                 .uri(URI.create(baseUrl + path))
+                .timeout(REQUEST_TIMEOUT)
                 .POST(HttpRequest.BodyPublishers.ofString(body))
                 .header("Content-Type", "application/json");
 
-        if (requiresAuth && authToken != null) {
-            builder.header("Authorization", "Bearer " + authToken);
+        String token = this.authToken;
+        if (requiresAuth && token != null) {
+            builder.header("Authorization", "Bearer " + token);
         }
 
         return httpClient.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString())

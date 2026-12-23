@@ -1,141 +1,49 @@
-# JGame Comprehensive Test Suite
+# JGame Test Plan & Coverage Matrix
 
-## Test Coverage Goals
+**Last Updated**: December 2026
 
-- **Target**: 95%+ code coverage across all modules
-- **Tools**: JUnit 5, Mockito, JaCoCo for coverage reporting
+---
 
-## Module Breakdown
+## Quality Targets
 
-### 1. jgame-core Tests
+- **Zero Failures / Zero Regressions**: All 9 Maven modules must pass `mvn clean test`.
+- **Tools**: JUnit 5, Mockito 5, TestFX 4 + Monocle, JaCoCo 0.8.14.
 
-#### Logic Package Tests
+---
 
-- [ ] `AbstractGameTest.java` - Test game lifecycle, player management
-- [ ] `GameInterfaceTest.java` - Test contract compliance
-- [ ] `AbstractRulesetTest.java` - Test rule validation
-- [ ] `GameplayTest.java` - Test gameplay flow
+## Module Test Status
 
-#### Logic.Games Package Tests
+### 1. `jgame-core`
+- [x] Domain models (`GameRating`, `GameScore`, `GameState`, `GameAction`)
+- [x] AI engines (`MinimaxAI` alpha-beta + perspective handling, `RandomAI`)
+- [x] Utilities (`I18n` 5-locale lookup, `ImageLoader`, `PasswordEncoderSingleton` BCrypt 72-byte limit)
+- [x] Core integration & tournament tests (`CoreIntegrationTest`, `TournamentTest`)
 
-- [ ] `AbstractBoardGameTest.java` - Test board game mechanics
-- [ ] `AbstractCardGameTest.java` - Test card game mechanics
-- [ ] `AbstractPuzzleGameTest.java` - Test puzzle game mechanics
+### 2. `jgame-server`
+- [x] Security suite (`JwtAuthHandler`, `TokenBlacklist`, `RateLimiter`, `HtmlSanitizer`, `InputValidator`)
+- [x] Concurrency & lobbies (`GameLobby`, `LobbyManager`, `ChatManager`)
+- [x] Persistence DAOs (`UserDAO`, `RatingDAO`, `UserGameStatsDAO`, `ScoreDAO`, `DatabaseManager`)
 
-#### Logic.Scores Package Tests
+### 3. `jgame-games`
+- [x] **Chess**: `ChessRulesTest` & `ChessUITest` (piece movement, castling, en passant, promotion, check/checkmate, Minimax AI, UI)
+- [x] **Checkers**: `CheckersRulesTest` & `CheckersUITest` (mandatory captures, multi-jump chains, king promotion, UI reset/animation safety)
+- [x] **Game of the Goose**: `GooseRulesTest` & `GooseUITest` (63-square track, special squares, bounce-back, deadlock prevention, UI)
+- [x] **Solitaire**: `SolitaireUITest` (stock/waste recycling, tableau/foundation rules, scoring, auto-complete, UI)
 
-- [ ] `IntScoreTest.java` - Test integer scoring
-- [ ] `DoubleScoreTest.java` - Test double scoring
-- [ ] `TimeBasedScoreTest.java` - Test time-based scoring
-- [ ] `MoveBasedScoreTest.java` - Test move-based scoring
-- [ ] `GradeScoreTest.java` - Test grade scoring
+### 4. `jgame-client-java`
+- [x] `ClientDiscoveryTest` (all 4 games launch cleanly)
+- [x] `ClientUITest` (JavaFX startup and offline local-play fallback)
 
-#### Logic.Engine Package Tests
+---
 
-- [ ] `GameStateTest.java` - Already exists, enhance
-- [ ] `GameActionTest.java` - Already exists, enhance
-- [ ] `HeuristicTest.java` - Test evaluation functions
-- [ ] `StrategyTest.java` - Test strategy implementations
-
-#### Parts Package Tests
-
-- [ ] `DeckTest.java` - Test deck operations (shuffle, draw, etc.)
-- [ ] `DieTest.java` - Test dice rolling, distribution
-- [ ] `AbstractPlayerTest.java` - Test player state management
-- [ ] `AbstractBoardTest.java` - Test board operations
-- [ ] `AbstractMovablePieceTest.java` - Test piece movement
-
-#### AI Package Tests
-
-- [ ] `MinimaxAITest.java` - Already exists, enhance
-- [ ] `RandomAITest.java` - Already exists, enhance
-
-#### Util Package Tests
-
-- [ ] `GraphTest.java` - Test graph operations
-- [ ] `I18nTest.java` - Already exists, enhance
-- [ ] `ImageLoaderTest.java` - Already exists, enhance
-
-### 2. jgame-games Tests
-
-#### Chess Tests
-
-- [ ] `ChessRulesTest.java` - Already exists, enhance to 95%
-- [ ] `ChessBoardTest.java` - Test board initialization, validation
-- [ ] `ChessPieceTest.java` - Test all piece movements
-- [ ] `ChessMoveTest.java` - Test move validation
-
-#### Checkers Tests
-
-- [ ] `CheckersRulesTest.java` - Already exists, enhance to 95%
-- [ ] `CheckersBoardTest.java` - Test board setup
-- [ ] `CheckersPieceTest.java` - Test piece movements, captures
-
-#### Goose Tests
-
-- [ ] `GooseRulesTest.java` - Already exists, enhance to 95%
-- [ ] `GooseSquareTileTest.java` - Test tile effects
-
-#### Solitaire Tests
-
-- [ ] `SolitaireRulesTest.java` - Test game rules
-- [ ] `SolitaireDeckTest.java` - Test deck management
-
-### 3. jgame-server Tests
-
-#### API Tests
-
-- [ ] `GameApiControllerTest.java` - Test game API endpoints
-- [ ] `UserApiControllerTest.java` - Test user/auth endpoints
-- [ ] `RatingApiControllerTest.java` - Test rating endpoints
-
-#### Persistence Tests
-
-- [ ] `UserDAOTest.java` - Test user CRUD operations
-- [ ] `GameDAOTest.java` - Test game CRUD operations
-- [ ] `ScoreDAOTest.java` - Test score CRUD operations
-- [ ] `RatingDAOTest.java` - Test rating CRUD operations
-- [ ] `DatabaseManagerTest.java` - Test connection management
-
-#### Security Tests
-
-- [ ] `JwtAuthHandlerTest.java` - Already exists, enhance
-- [ ] `HtmlSanitizerTest.java` - Already exists, enhance
-- [ ] `InputValidatorTest.java` - Already exists, enhance
-- [ ] `RateLimiterTest.java` - Already exists, enhance
-
-#### Lobby Tests
-
-- [ ] `GameLobbyTest.java` - Already exists, enhance
-- [ ] `LobbyManagerTest.java` - Already exists, enhance
-
-### 4. Integration Tests
-
-#### End-to-End Tests
-
-- [ ] `ChessGameIntegrationTest.java` - Full chess game flow
-- [ ] `CheckersGameIntegrationTest.java` - Full checkers game flow
-- [ ] `ServerClientIntegrationTest.java` - Client-server communication
-- [ ] `MultiplayerGameTest.java` - Multi-player game session
-
-## Test Implementation Strategy
-
-1. **Phase 1**: Enhance existing tests to 95% coverage
-2. **Phase 2**: Create missing unit tests for core logic
-3. **Phase 3**: Create missing unit tests for game implementations
-4. **Phase 4**: Create missing unit tests for server components
-5. **Phase 5**: Create comprehensive integration tests
-
-## Coverage Reporting
-
-Run coverage report:
+## Generating Coverage Reports
 
 ```bash
-mvn clean test jacoco:report
+mvn clean test
 ```
 
-View reports in:
-
+Inspect HTML coverage reports in:
 - `jgame-core/target/site/jacoco/index.html`
-- `jgame-games/*/target/site/jacoco/index.html`
 - `jgame-server/target/site/jacoco/index.html`
+- `jgame-client-java/target/site/jacoco/index.html`
+- `jgame-games/*/target/site/jacoco/index.html`

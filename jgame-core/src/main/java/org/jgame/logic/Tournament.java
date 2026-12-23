@@ -32,9 +32,9 @@ public class Tournament {
 
     private final Set<PlayerInterface> players;
 
-    private List<Gameplay> matches;
+    private final List<Gameplay> matches = new ArrayList<>();
 
-    private Set<Trophy> trophies;
+    private Set<Trophy> trophies = new HashSet<>();
 
     // set of players should be immutable : Set<PlayerInterface> players =
     // Collections.unmodifiableSet(players);
@@ -58,22 +58,22 @@ public class Tournament {
         return resultMatches;
     }
 
+    public void addMatch(@NotNull Gameplay match) {
+        matches.add(match);
+    }
+
     // search in the list of next matches for a match with player
     public Gameplay getNextMatchForPlayer(@NotNull PlayerInterface player) {
-        int i;
-        boolean found;
         if (players.contains(player)) {
-            i = 0;
-            found = false;
-            while (i < matches.size() && !found) {
-                found = matches.get(i).getPlayers().contains(player);
+            for (Gameplay match : matches) {
+                if (!match.isFinished() && match.getPlayers().contains(player)) {
+                    return match;
+                }
             }
-            if (found)
-                return matches.get(i);
-            else
-                return null;
-        } else
+            return null;
+        } else {
             throw new IllegalArgumentException("Tournament doesn't contains this player.");
+        }
     }
 
     public List<Gameplay> getNextMatches() {
@@ -147,9 +147,27 @@ public class Tournament {
 
     // from the best to the last, may have equal ranks players
     public NavigableMap<PlayerInterface, ScoreInterface> getPlayersRank() {
-        TreeMap<PlayerInterface, ScoreInterface> ranksResult;
-        ranksResult = new TreeMap<>();
-        ranksResult.putAll(getPlayersScore());
+        Map<PlayerInterface, ScoreInterface> scores = getPlayersScore();
+        Comparator<PlayerInterface> byScoreAsc = (p1, p2) -> {
+            ScoreInterface s1 = scores.get(p1);
+            ScoreInterface s2 = scores.get(p2);
+            int cmp;
+            if (s1 == null && s2 == null) {
+                cmp = 0;
+            } else if (s1 == null) {
+                cmp = -1;
+            } else if (s2 == null) {
+                cmp = 1;
+            } else {
+                cmp = s1.compareTo(s2);
+            }
+            if (cmp != 0) {
+                return cmp;
+            }
+            return Integer.compare(System.identityHashCode(p1), System.identityHashCode(p2));
+        };
+        TreeMap<PlayerInterface, ScoreInterface> ranksResult = new TreeMap<>(byScoreAsc);
+        ranksResult.putAll(scores);
         return ranksResult.descendingMap();
     }
 

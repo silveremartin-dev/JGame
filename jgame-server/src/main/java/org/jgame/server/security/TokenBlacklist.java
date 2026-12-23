@@ -27,7 +27,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.time.Instant;
-import java.util.Set;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -46,7 +46,8 @@ public class TokenBlacklist {
     private static final Logger logger = LogManager.getLogger(TokenBlacklist.class);
     private static TokenBlacklist instance;
 
-    private final Set<BlacklistedToken> blacklist = ConcurrentHashMap.newKeySet();
+    private final Map<String, Instant> blacklist = new ConcurrentHashMap<>();
+    private final Map<String, Instant> userRevocations = new ConcurrentHashMap<>();
 
     private TokenBlacklist() {
         // Start cleanup thread
@@ -69,8 +70,12 @@ public class TokenBlacklist {
      * @param expiryTime when the token would naturally expire
      */
     public void revoke(String token, Instant expiryTime) {
-        blacklist.add(new BlacklistedToken(token, expiryTime));
-        logger.info("Token revoked, will be cleaned up at {}", expiryTime);
+        if (token == null || token.isBlank()) {
+            return;
+        }
+        Instant effectiveExpiry = expiryTime != null ? expiryTime : Instant.now().plusSeconds(86_400);
+        blacklist.put(token, effectiveExpiry);
+        logger.info("Token revoked, will be cleaned up at {}", effectiveExpiry);
     }
 
     /**
@@ -80,20 +85,47 @@ public class TokenBlacklist {
      * @return true if revoked, false if valid
      */
     public boolean isRevoked(String token) {
-        return blacklist.stream()
-                .anyMatch(bt -> bt.token.equals(token));
+        if (token == null) {
+            return false;
+        }
+        Instant expiry = blacklist.get(token);
+        if (expiry == null) {
+            return false;
+        }
+        if (expiry.isBefore(Instant.now())) {
+            blacklist.remove(token, expiry);
+            return false;
+        }
+        return true;
     }
 
     /**
-     * Revokes all tokens for a user (logout from all devices).
-     * Note: This requires storing user ID with each token.
+     * Revokes all tokens issued before now for a user (e.g., on password change).
      *
      * @param userId the user ID
      */
     public void revokeAllForUser(String userId) {
-        // Would need to track user->token mappings
-        // For now, this is a placeholder
-        logger.info("Revoking all tokens for user: {}", userId);
+        if (userId == null || userId.isBlank()) {
+            return;
+        }
+        userRevocations.put(userId, Instant.now());
+        logger.info("Revoking all prior tokens for user: {}", userId);
+    }
+
+    /**
+     * Checks whether a token issued at {@code issuedAt} has been invalidated by a
+     * user-wide revocation.
+     *
+     * @param userId   the user ID
+     * @param issuedAt token issue timestamp
+     * @return true if the token was issued before the user's revocation timestamp
+     */
+    public boolean isRevokedForUser(String userId, Instant issuedAt) {
+        if (userId == null || issuedAt == null) {
+            return false;
+        }
+        Instant revokedAt = userRevocations.get(userId);
+        return revokedAt != null && !issuedAt.isAfter(revokedAt);
     }
 
     /**
@@ -105,15 +137,9 @@ public class TokenBlacklist {
                 Thread.sleep(60_000); // Check every minute
 
                 Instant now = Instant.now();
-                int removed = 0;
-                var iterator = blacklist.iterator();
-                while (iterator.hasNext()) {
-                    BlacklistedToken bt = iterator.next();
-                    if (bt.expiryTime.isBefore(now)) {
-                        iterator.remove();
-                        removed++;
-                    }
-                }
+                int before = blacklist.size();
+                blacklist.entrySet().removeIf(entry -> entry.getValue().isBefore(now));
+                int removed = before - blacklist.size();
 
                 if (removed > 0) {
                     logger.debug("Cleaned up {} expired tokens from blacklist", removed);
@@ -137,8 +163,6 @@ public class TokenBlacklist {
      */
     public void clear() {
         blacklist.clear();
-    }
-
-    private record BlacklistedToken(String token, Instant expiryTime) {
+        userRevocations.clear();
     }
 }

@@ -3,6 +3,7 @@ package org.jgame.logic.games.chess;
 import org.jgame.ai.MinimaxAI;
 import org.jgame.logic.engine.GameAction;
 import org.jgame.logic.engine.GameState;
+import org.jgame.model.GameUser;
 
 import java.util.*;
 
@@ -17,15 +18,15 @@ public class ChessMinimaxAI extends MinimaxAI {
 
     @Override
     protected int evaluate(GameState state) {
+        int aiIndex = getRootPlayerIndex();
         if (state.phase() == GameState.GamePhase.FINISHED) {
-            if (state.currentPlayerIndex() == 0) {
-                // It was white's turn, but no moves left -> White lost (if in check) or
-                // stalemate
-                // Actually evaluate should be from state perspective
-                return -100000; // Large penalty for losing
-            } else {
-                return 100000;
+            boolean inCheck = state.playerStates() != null
+                    && Boolean.TRUE.equals(state.playerStates().get("inCheck"));
+            if (!inCheck) {
+                return 0; // Stalemate
             }
+            // Player whose turn it is has been checkmated
+            return (state.currentPlayerIndex() == aiIndex) ? -100000 : 100000;
         }
 
         // Simple evaluation based on material balance
@@ -41,7 +42,8 @@ public class ChessMinimaxAI extends MinimaxAI {
             }
         }
 
-        return whiteValue - blackValue;
+        int whiteAdvantage = whiteValue - blackValue;
+        return (aiIndex == 0) ? whiteAdvantage : -whiteAdvantage;
     }
 
     private int getPieceValue(String type) {
@@ -60,6 +62,8 @@ public class ChessMinimaxAI extends MinimaxAI {
     protected GameState applyMove(GameState state, GameAction action) {
         // Use ChessRules to apply the move and get the next state
         ChessRules rules = new ChessRules();
+        rules.addPlayer(new GameUser("White"));
+        rules.addPlayer(new GameUser("Black"));
 
         // Reconstruct board from state
         ChessBoard board = rules.getChessBoard();

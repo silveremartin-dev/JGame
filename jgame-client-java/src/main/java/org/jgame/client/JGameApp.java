@@ -69,8 +69,9 @@ public class JGameApp extends Application {
     public void start(Stage primaryStage) {
         logger.info("Starting JGame Application");
 
-        // Initialize API client
-        this.apiClient = new GameApiClient("http://localhost:8080");
+        // Initialize API client from -Dserver system property or default
+        String serverUrl = System.getProperty("server", "http://localhost:8080");
+        this.apiClient = new GameApiClient(serverUrl);
 
         root = new BorderPane();
         root.setStyle("-fx-background-color: linear-gradient(to bottom, #2c3e50, #34495e);");
@@ -91,9 +92,10 @@ public class JGameApp extends Application {
         root.setBottom(createFooter("Connecting..."));
 
         Scene scene = new Scene(root, WIDTH, HEIGHT);
-        scene.getStylesheets().add(getClass().getResource("/css/jgame.css") != null
-                ? getClass().getResource("/css/jgame.css").toExternalForm()
-                : "");
+        var cssUrl = getClass().getResource("/css/jgame.css");
+        if (cssUrl != null) {
+            scene.getStylesheets().add(cssUrl.toExternalForm());
+        }
 
         // Load initial data
         refreshGamesList();
@@ -488,48 +490,46 @@ public class JGameApp extends Application {
     private void login(String username, String password) {
         logger.info("Logging in as: {}", username);
 
-        // Perform login via REST API
-        try {
-            GameApiClient client = new GameApiClient("http://localhost:8080");
-            GameApiClient.LoginResponse response = client.login(username, password).join();
-            if (response.success()) {
-                // this.authToken = response.token();
-                this.currentUser = username;
-                logger.info("Login successful");
-            } else {
-                logger.warn("Login failed - invalid credentials");
-                showError("Login Failed", "Invalid username or password");
-            }
-        } catch (Exception e) {
-            logger.error("Login error: {}", e.getMessage());
-            // Fallback to offline mode for testing
-            this.currentUser = username;
-            logger.info("Using offline mode");
-        }
-        refreshUI();
+        apiClient.login(username, password)
+                .thenAccept(response -> javafx.application.Platform.runLater(() -> {
+                    if (response.success()) {
+                        this.currentUser = response.username() != null ? response.username() : username;
+                        logger.info("Login successful");
+                        refreshUI();
+                    } else {
+                        logger.warn("Login failed: {}", response.error());
+                        showError("Login Failed", "Invalid username or password");
+                    }
+                }))
+                .exceptionally(e -> {
+                    javafx.application.Platform.runLater(() -> {
+                        logger.error("Login error: {}", e.getMessage());
+                        showError("Login Error", "Unable to reach server: " + e.getMessage());
+                    });
+                    return null;
+                });
     }
 
     private void register(String username, String email, String password) {
         logger.info("Registering: {}", username);
 
-        // Perform registration via REST API
-        try {
-            GameApiClient client = new GameApiClient("http://localhost:8080");
-            GameApiClient.ApiResponse response = client.register(username, password, email).join();
-            if (response.success()) {
-                this.currentUser = username;
-                logger.info("Registration successful");
-            } else {
-                logger.warn("Registration failed");
-                showError("Registration Failed", "Could not create account");
-            }
-        } catch (Exception e) {
-            logger.error("Registration error: {}", e.getMessage());
-            // Fallback to offline mode for testing
-            this.currentUser = username;
-            logger.info("Using offline mode");
-        }
-        refreshUI();
+        apiClient.register(username, password, email)
+                .thenAccept(response -> javafx.application.Platform.runLater(() -> {
+                    if (response.success()) {
+                        logger.info("Registration successful, signing in");
+                        login(username, password);
+                    } else {
+                        logger.warn("Registration failed: {}", response.error());
+                        showError("Registration Failed", "Could not create account");
+                    }
+                }))
+                .exceptionally(e -> {
+                    javafx.application.Platform.runLater(() -> {
+                        logger.error("Registration error: {}", e.getMessage());
+                        showError("Registration Error", "Unable to reach server: " + e.getMessage());
+                    });
+                    return null;
+                });
     }
 
     private void showError(String title, String message) {
@@ -541,7 +541,9 @@ public class JGameApp extends Application {
 
     private void logout() {
         currentUser = null;
-        // authToken = null;
+        if (apiClient != null) {
+            apiClient.logout();
+        }
         refreshUI();
     }
 
@@ -595,6 +597,8 @@ public class JGameApp extends Application {
                 }
                 case "goose" -> {
                     org.jgame.logic.games.goose.GooseRules rules = new org.jgame.logic.games.goose.GooseRules();
+                    rules.addPlayer(new GameUser("Player 1"));
+                    rules.addPlayer(new GameUser("Player 2"));
                     rules.startGame();
                     gamePanel = new org.jgame.logic.games.goose.GooseFXPanel(rules);
                 }

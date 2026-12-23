@@ -274,7 +274,9 @@ public class Gameplay {
         redoStack.clear();
 
         // Advance to next player
-        currentPlayerIndex = (currentPlayerIndex + 1) % players.size();
+        if (!players.isEmpty()) {
+            currentPlayerIndex = (currentPlayerIndex + 1) % players.size();
+        }
 
         logger.debug("Action executed: {} by {}", action, player);
 
@@ -297,7 +299,9 @@ public class Gameplay {
         redoStack.push(action);
 
         // Go back to previous player
-        currentPlayerIndex = (currentPlayerIndex - 1 + players.size()) % players.size();
+        if (!players.isEmpty()) {
+            currentPlayerIndex = (currentPlayerIndex - 1 + players.size()) % players.size();
+        }
 
         logger.debug("Undid action: {}", action);
     }
@@ -311,9 +315,12 @@ public class Gameplay {
             return;
         }
 
+        if (players.isEmpty()) {
+            return;
+        }
         ActionInterface action = redoStack.pop();
         List<PlayerInterface> playerList = new ArrayList<>(players);
-        PlayerInterface player = playerList.get(currentPlayerIndex);
+        PlayerInterface player = playerList.get(currentPlayerIndex % playerList.size());
 
         game.executeAction(player, action);
         undoStack.push(action);
@@ -338,8 +345,14 @@ public class Gameplay {
      * @return map of players to scores, sorted by rank
      */
     public NavigableMap<PlayerInterface, ScoreInterface> getRanks() {
-        NavigableMap<PlayerInterface, ScoreInterface> ranks = new TreeMap<>(
-                Comparator.comparingInt(p -> -getPlayerScore(p)));
+        Comparator<PlayerInterface> byScoreDesc = (p1, p2) -> {
+            int cmp = Integer.compare(getPlayerScore(p2), getPlayerScore(p1));
+            if (cmp != 0) {
+                return cmp;
+            }
+            return Integer.compare(System.identityHashCode(p1), System.identityHashCode(p2));
+        };
+        NavigableMap<PlayerInterface, ScoreInterface> ranks = new TreeMap<>(byScoreDesc);
 
         for (PlayerInterface player : players) {
             ScoreInterface score = game.getScore(player);

@@ -34,10 +34,18 @@ class JGameAPI {
                 headers
             });
 
-            const data = await response.json();
+            if (response.status === 204) {
+                return null;
+            }
+
+            const contentType = response.headers.get('content-type') || '';
+            const data = contentType.includes('application/json')
+                ? await response.json()
+                : await response.text();
 
             if (!response.ok) {
-                throw new Error(data.error || 'Request failed');
+                const message = (data && typeof data === 'object' && data.error) ? data.error : `Request failed (HTTP ${response.status})`;
+                throw new Error(message);
             }
 
             return data;
@@ -86,11 +94,11 @@ class JGameAPI {
     }
 
     async getGame(gameId) {
-        return this.request(`/api/games/${gameId}`);
+        return this.request(`/api/games/${encodeURIComponent(gameId)}`);
     }
 
     async getGameRatings(gameId) {
-        return this.request(`/api/games/${gameId}/ratings`);
+        return this.request(`/api/games/${encodeURIComponent(gameId)}/ratings`);
     }
 
     // User
@@ -104,7 +112,7 @@ class JGameAPI {
 
     // Ratings
     async createRating(gameId, stars, comment = '') {
-        return this.request(`/api/ratings/${gameId}`, {
+        return this.request(`/api/ratings/${encodeURIComponent(gameId)}`, {
             method: 'POST',
             body: JSON.stringify({ stars, comment })
         });
@@ -112,7 +120,8 @@ class JGameAPI {
 
     // Leaderboard
     async getLeaderboard(gameId, limit = 10) {
-        return this.request(`/api/scores/${gameId}/leaderboard?limit=${limit}`);
+        const safeLimit = Math.max(1, Math.min(Number(limit) || 10, 100));
+        return this.request(`/api/scores/${encodeURIComponent(gameId)}/leaderboard?limit=${safeLimit}`);
     }
 
     // Sessions (Gameplay)
@@ -124,11 +133,11 @@ class JGameAPI {
     }
 
     async getSession(sessionId) {
-        return this.request(`/api/sessions/${sessionId}`);
+        return this.request(`/api/sessions/${encodeURIComponent(sessionId)}`);
     }
 
     async executeAction(sessionId, actionType, parameters = {}) {
-        return this.request(`/api/sessions/${sessionId}/actions`, {
+        return this.request(`/api/sessions/${encodeURIComponent(sessionId)}/actions`, {
             method: 'POST',
             body: JSON.stringify({ actionType, parameters })
         });

@@ -55,37 +55,46 @@ import java.util.Properties;
 public class JwtAuthHandler implements Handler {
 
     private static final Logger logger = LogManager.getLogger(JwtAuthHandler.class);
-    private static final String DEFAULT_SECRET = "jgame-dev-secret-key-change-in-production-256bit";
+    private static final int MIN_SECRET_BYTES = 32;
     private static final long DEFAULT_EXPIRATION_MS = 24 * 60 * 60 * 1000; // 24 hours
 
     private final SecretKey key;
     private final long expirationMs;
 
     public JwtAuthHandler() {
-        String secret = loadSecret();
-        this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        this.key = loadSecretKey();
         this.expirationMs = loadExpirationMs();
         logger.info("JWT handler initialized (secret from {})",
-                System.getenv("JGAME_JWT_SECRET") != null ? "environment" : "config/default");
+                System.getenv("JGAME_JWT_SECRET") != null ? "environment" : "config/ephemeral");
     }
 
-    private String loadSecret() {
+    private SecretKey loadSecretKey() {
         // Priority 1: Environment variable
         String envSecret = System.getenv("JGAME_JWT_SECRET");
         if (envSecret != null && !envSecret.isBlank()) {
-            return envSecret;
+            return buildKeyFromSecret(envSecret, "JGAME_JWT_SECRET");
         }
 
         // Priority 2: application.properties
         Properties props = loadProperties();
         String propSecret = props.getProperty("jwt.secret");
         if (propSecret != null && !propSecret.isBlank() && !propSecret.startsWith("${")) {
-            return propSecret;
+            return buildKeyFromSecret(propSecret, "application.properties (jwt.secret)");
         }
 
-        // Priority 3: Default (dev only)
-        logger.warn("Using default JWT secret - NOT SAFE FOR PRODUCTION");
-        return DEFAULT_SECRET;
+        // Priority 3: Ephemeral random 256-bit key for local dev/testing (never hardcoded)
+        logger.warn("JGAME_JWT_SECRET is not configured; generating ephemeral random 256-bit key. "
+                + "Set JGAME_JWT_SECRET in production so tokens survive restarts.");
+        return Jwts.SIG.HS256.key().build();
+    }
+
+    private SecretKey buildKeyFromSecret(String secret, String source) {
+        byte[] bytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT secret from " + source + " must be at least " + MIN_SECRET_BYTES + " bytes (256 bits)");
+        }
+        return Keys.hmacShaKeyFor(bytes);
     }
 
     private long loadExpirationMs() {
@@ -134,10 +143,20 @@ public class JwtAuthHandler implements Handler {
                     .parseSignedClaims(token)
                     .getPayload();
 
+            String subject = claims.getSubject();
+            Date issuedAt = claims.getIssuedAt();
+            if (subject != null && issuedAt != null
+                    && TokenBlacklist.getInstance().isRevokedForUser(subject, issuedAt.toInstant())) {
+                logger.warn("Token invalidated by user-wide revocation for subject {}", subject);
+                throw new UnauthorizedResponse("Token has been revoked");
+            }
+
             // Store user info in context for later use
-            ctx.attribute("userId", claims.getSubject());
+            ctx.attribute("userId", subject);
             ctx.attribute("username", claims.get("username", String.class));
 
+        } catch (UnauthorizedResponse e) {
+            throw e;
         } catch (Exception e) {
             logger.warn("Invalid JWT token: {}", e.getMessage());
             throw new UnauthorizedResponse("Invalid authentication token");

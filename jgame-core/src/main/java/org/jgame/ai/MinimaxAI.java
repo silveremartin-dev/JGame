@@ -44,6 +44,7 @@ public class MinimaxAI implements GameAI {
     private final String name;
     private final int depth;
     private final int difficulty;
+    private final ThreadLocal<Integer> rootPlayerIndex = ThreadLocal.withInitial(() -> 0);
 
     public MinimaxAI(int depth) {
         this("Minimax AI", depth);
@@ -74,38 +75,56 @@ public class MinimaxAI implements GameAI {
         logger.debug("Computing move at depth {}", depth);
         long startTime = System.currentTimeMillis();
 
-        GameAction bestMove = null;
-        int bestScore = Integer.MIN_VALUE;
+        int aiPlayerIdx = state.currentPlayerIndex();
+        rootPlayerIndex.set(aiPlayerIdx);
+        try {
+            GameAction bestMove = null;
+            int bestScore = Integer.MIN_VALUE;
 
-        List<GameAction> moves = getValidMoves(state);
-        for (GameAction move : moves) {
-            GameState newState = applyMove(state, move);
-            int score = minimax(newState, depth - 1, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
+            List<GameAction> moves = getValidMoves(state);
+            for (GameAction move : moves) {
+                GameState newState = applyMove(state, move);
+                boolean nextMaximizing = newState != null && newState.currentPlayerIndex() == aiPlayerIdx;
+                int score = minimax(newState, depth - 1, Integer.MIN_VALUE, Integer.MAX_VALUE, nextMaximizing, aiPlayerIdx);
 
-            if (score > bestScore) {
-                bestScore = score;
-                bestMove = move;
+                if (bestMove == null || score > bestScore) {
+                    bestScore = score;
+                    bestMove = move;
+                }
             }
+
+            long elapsed = System.currentTimeMillis() - startTime;
+            logger.debug("Best move found in {}ms: {} (score: {})", elapsed, bestMove, bestScore);
+
+            return bestMove;
+        } finally {
+            rootPlayerIndex.remove();
         }
-
-        long elapsed = System.currentTimeMillis() - startTime;
-        logger.debug("Best move found in {}ms: {} (score: {})", elapsed, bestMove, bestScore);
-
-        return bestMove;
     }
 
-    private int minimax(GameState state, int depth, int alpha, int beta, boolean maximizing) {
+    /**
+     * Gets the player index (0-based) that the AI is currently computing a move for.
+     */
+    protected int getRootPlayerIndex() {
+        return rootPlayerIndex.get();
+    }
+
+    private int minimax(GameState state, int depth, int alpha, int beta, boolean maximizing, int aiPlayerIdx) {
         if (depth == 0 || isTerminal(state)) {
             return evaluate(state);
         }
 
         List<GameAction> moves = getValidMoves(state);
+        if (moves.isEmpty()) {
+            return evaluate(state);
+        }
 
         if (maximizing) {
             int maxEval = Integer.MIN_VALUE;
             for (GameAction move : moves) {
                 GameState newState = applyMove(state, move);
-                int eval = minimax(newState, depth - 1, alpha, beta, false);
+                boolean nextMaximizing = newState != null && newState.currentPlayerIndex() == aiPlayerIdx;
+                int eval = minimax(newState, depth - 1, alpha, beta, nextMaximizing, aiPlayerIdx);
                 maxEval = Math.max(maxEval, eval);
                 alpha = Math.max(alpha, eval);
                 if (beta <= alpha)
@@ -116,7 +135,8 @@ public class MinimaxAI implements GameAI {
             int minEval = Integer.MAX_VALUE;
             for (GameAction move : moves) {
                 GameState newState = applyMove(state, move);
-                int eval = minimax(newState, depth - 1, alpha, beta, true);
+                boolean nextMaximizing = newState != null && newState.currentPlayerIndex() == aiPlayerIdx;
+                int eval = minimax(newState, depth - 1, alpha, beta, nextMaximizing, aiPlayerIdx);
                 minEval = Math.min(minEval, eval);
                 beta = Math.min(beta, eval);
                 if (beta <= alpha)

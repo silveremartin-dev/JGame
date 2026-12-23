@@ -43,6 +43,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class RateLimiter {
 
     private static final Logger logger = LogManager.getLogger(RateLimiter.class);
+    private static final int MAX_ENTRIES = 10_000;
 
     private final int maxRequests;
     private final long windowSeconds;
@@ -80,7 +81,17 @@ public class RateLimiter {
      * @return true if allowed, false if rate limited
      */
     public boolean tryAcquire(String key) {
+        if (key == null) {
+            return false;
+        }
         Instant now = Instant.now();
+
+        if (entries.size() >= MAX_ENTRIES) {
+            evictExpired(now);
+            if (entries.size() >= MAX_ENTRIES) {
+                entries.clear();
+            }
+        }
 
         RateLimitEntry entry = entries.compute(key, (k, existing) -> {
             if (existing == null) {
@@ -120,6 +131,14 @@ public class RateLimiter {
         }
 
         return Math.max(0, maxRequests - entry.count);
+    }
+
+    /**
+     * Removes expired entries to prevent unbounded memory growth.
+     */
+    public void evictExpired(Instant now) {
+        entries.entrySet().removeIf(e ->
+                now.getEpochSecond() - e.getValue().windowStart.getEpochSecond() >= windowSeconds);
     }
 
     /**

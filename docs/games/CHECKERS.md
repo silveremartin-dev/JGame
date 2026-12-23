@@ -1,128 +1,54 @@
-# Checkers - Game Documentation
+# Checkers — Game Documentation
 
-**Module**: `jgame-game-checkers`
+**Module**: `jgame-games/jgame-game-checkers`
+
+![Checkers in action](../images/checkers-javafx.png)
 
 ---
 
 ## Overview
 
-Classic Checkers (Draughts) implementation supporting two-player gameplay with jumping captures and king promotion.
+Classic two-player Checkers (Draughts) implementation with mandatory capture enforcement, multi-jump chains, king promotion, animated JavaFX UI (`CheckersFXPanel`), Swing panel (`CheckersPanel`), and Minimax / Random AI opponents.
 
 ---
 
-## Rules
+## Rules Supported
 
-### Objective
-
-Capture all opponent pieces or block them from moving.
-
-### Movement
-
-- Regular pieces move diagonally forward one square
-- Kings can move diagonally forward or backward
-- Captures are mandatory when available
-- Multiple jumps in one turn when possible
-
-### Promotion
-
-A piece reaching the opposite end becomes a King.
+- **Regular Pieces**: Move diagonally forward one square on dark squares.
+- **Mandatory Captures**: When any jump capture is available, non-capturing moves are rejected.
+- **Multi-Jump Chains**: If a capturing piece can jump again, the turn continues and only further captures by that same piece are permitted.
+- **King Promotion**: Reaching the opposite back rank promotes the piece to a King (capable of moving and capturing in all 4 diagonal directions).
+- **Win Conditions**: Capturing all opponent pieces or blocking the opponent from making any legal move.
 
 ---
 
-## Class Structure
+## Key Classes
 
-### CheckersRules
+### `CheckersRules` (`org.jgame.logic.games.checkers`)
 
-Main game logic class extending `AbstractGame`.
-
-```java
-public class CheckersRules extends AbstractGame {
-    
-    public void initializeGame();
-    public boolean isValidMove(int fromRow, int fromCol, int toRow, int toCol);
-    public void makeMove(int fromRow, int fromCol, int toRow, int toCol);
-    public boolean canCapture();
-    public boolean isGameOver();
-}
-```
-
-### Key Methods
-
-| Method | Description |
-|--------|-------------|
-| `initializeGame()` | Sets up 8x8 board with 12 pieces per player |
-| `isValidMove(...)` | Validates move, enforces mandatory captures |
-| `makeMove(...)` | Executes move, handles captures and promotion |
-| `canCapture()` | Checks if current player must capture |
-| `getWinner()` | Returns winner when game ends |
-
----
-
-## UI Component
-
-### CheckersFXPanel
-
-JavaFX panel rendering the checkers board.
-
-```java
-public class CheckersFXPanel extends BorderPane {
-    
-    public CheckersFXPanel(CheckersRules rules);
-    
-    // CSS Classes
-    // .checkers-board - Main board
-    // .square - Board squares
-    // .piece-red, .piece-black - Pieces
-    // .piece-king - Crowned pieces
-    // .selected - Selected piece
-}
-```
-
----
-
-## i18n Keys
-
-```properties
-game.checkers=Checkers
-game.checkers.desc=Jump and capture
-checkers.red.turn=Red's turn
-checkers.black.turn=Black's turn
-checkers.must.capture=You must capture!
-checkers.crowned=Piece crowned!
-checkers.winner=Winner: {0}
-checkers.draw=Draw
-```
-
----
-
-## Plugin Configuration
-
-`plugin.json`:
-
-```json
-{
-  "id": "checkers",
-  "name": "Checkers",
-  "version": "1.0",
-  "author": "JGame Team",
-  "description": "Classic Checkers",
-  "minPlayers": 2,
-  "maxPlayers": 2,
-  "rulesClass": "org.jgame.logic.games.checkers.CheckersRules",
-  "panelClass": "org.jgame.logic.games.checkers.CheckersFXPanel"
-}
-```
-
----
-
-## Example Usage
+Extends `AbstractBoardGame`.
 
 ```java
 CheckersRules checkers = new CheckersRules();
-checkers.addPlayer(new GameUser("Red"));
-checkers.addPlayer(new GameUser("Black"));
-checkers.startGame();
+checkers.addPlayer(new GameUser("Player 1"));
+checkers.addPlayer(new GameUser("Player 2"));
 
-// Make a move
-checkers.makeMove(5, 0, 4, 1);
+checkers.makeMove(new CheckersMove(2, 1, 3, 2));
 ```
+
+| Method | Description |
+|---|---|
+| `initGame()` / `initializeGame()` | Resets the 8×8 board with 12 pieces per player |
+| `isValidMove(CheckersMove)` | Enforces board bounds, direction, mandatory jumps, and multi-jump chain lock |
+| `makeMove(CheckersMove)` | Executes move/capture, handles multi-jump continuation and king promotion |
+| `getMandatoryJumps()` | Lists all available jump captures for the active player |
+| `getAllLegalMoves()` | Returns all legal moves (restricted to mandatory jumps or active multi-jump piece) |
+| `loadBoardFromState(GameState)` | Reconstructs board and piece lists cleanly for AI search |
+
+### `CheckersMinimaxAI`
+
+Extends `MinimaxAI` with perspective-aware evaluation (regular piece = 100, King = 300) and multi-jump ply awareness.
+
+### `CheckersFXPanel`
+
+JavaFX `BorderPane` rendering the 8×8 board, piece sprites, animated moves with safe reset cancellation, and asynchronous AI turns.

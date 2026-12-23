@@ -68,6 +68,10 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
 
     // Example move logic (would need full implementation)
     public boolean moveCardToFoundation(int tableauIndex, int foundationIndex) {
+        if (tableauIndex < 0 || tableauIndex >= tableaus.size()
+                || foundationIndex < 0 || foundationIndex >= foundations.size()) {
+            return false;
+        }
         Stack<Card> tableau = tableaus.get(tableauIndex);
         if (tableau.isEmpty())
             return false;
@@ -77,8 +81,11 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
 
         if (canMoveToFoundation(card, foundation)) {
             foundation.push(tableau.pop());
-            if (!tableau.isEmpty())
+            scoreValue += 10;
+            if (!tableau.isEmpty() && !tableau.peek().isFaceUp()) {
                 tableau.peek().setFaceUp(true);
+                scoreValue += 5;
+            }
             return true;
         }
         return false;
@@ -102,15 +109,12 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
         if (deck.isEmpty()) {
             if (waste.isEmpty())
                 return false;
-            deck.reset();
-            // waste.clear() is implicitly handled by reset() logic if we implemented
-            // swapping,
-            // but here we just clear waste. The deck.reset() re-initializes full deck?
-            // Wait, reset() in Deck clears and re-inits. This logic effectively restarts
-            // the deck
-            // but doesn't preserve waste cards recycling.
-            // Simplified logic as per original:
-            waste.clear();
+            // Recycle only the cards currently in waste back to stock (face down)
+            while (!waste.isEmpty()) {
+                Card recycled = waste.pop();
+                recycled.setFaceUp(false);
+                deck.push(recycled);
+            }
             return true;
         }
 
@@ -121,31 +125,37 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
     }
 
     public void flipTableauCard(int index) {
+        if (index < 0 || index >= tableaus.size()) {
+            return;
+        }
         Stack<Card> s = tableaus.get(index);
         if (!s.isEmpty() && !s.peek().isFaceUp()) {
             s.peek().setFaceUp(true);
+            scoreValue += 5;
         }
     }
 
     public boolean moveWasteToTableau(int tableauIndex) {
-        if (waste.isEmpty())
+        if (waste.isEmpty() || tableauIndex < 0 || tableauIndex >= tableaus.size())
             return false;
         Card c = waste.peek();
         Stack<Card> t = tableaus.get(tableauIndex);
         if (canMoveToTableau(c, t)) {
             t.push(waste.pop());
+            scoreValue += 5;
             return true;
         }
         return false;
     }
 
     public boolean moveWasteToFoundation(int foundationIndex) {
-        if (waste.isEmpty())
+        if (waste.isEmpty() || foundationIndex < 0 || foundationIndex >= foundations.size())
             return false;
         Card c = waste.peek();
         Stack<Card> f = foundations.get(foundationIndex);
         if (canMoveToFoundation(c, f)) {
             f.push(waste.pop());
+            scoreValue += 10;
             return true;
         }
         return false;
@@ -219,7 +229,8 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
         while (!isFinished()) {
             boolean moved = false;
             for (int i = 0; i < 7; i++) {
-                if (moveCardToFoundation(i, findBestFoundation(i))) {
+                int bestFoundation = findBestFoundation(i);
+                if (bestFoundation >= 0 && moveCardToFoundation(i, bestFoundation)) {
                     moved = true;
                 }
             }
@@ -279,40 +290,41 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
         switch (sa.type) {
             case "DRAW" -> drawToWaste();
             case "MOVE_WASTE_TO_FOUNDATION" -> {
-                if (!waste.isEmpty()) {
-                    foundations.get(sa.from).push(waste.pop());
-                    scoreValue += 10;
+                if (sa.from != null) {
+                    moveWasteToFoundation(sa.from);
                 }
             }
             case "MOVE_WASTE_TO_TABLEAU" -> {
-                if (!waste.isEmpty()) {
-                    tableaus.get(sa.from).push(waste.pop());
-                    scoreValue += 5;
+                if (sa.from != null) {
+                    moveWasteToTableau(sa.from);
                 }
             }
             case "MOVE_TABLEAU_TO_FOUNDATION" -> {
-                if (moveCardToFoundation(sa.from, sa.to)) {
-                    scoreValue += 10;
+                if (sa.from != null && sa.to != null) {
+                    moveCardToFoundation(sa.from, sa.to);
                 }
             }
             case "MOVE_TABLEAU_TO_TABLEAU" -> {
-                moveTableauToTableau(sa.from, sa.to);
-                scoreValue += 5; // Simplified
+                if (sa.from != null && sa.to != null) {
+                    moveTableauToTableau(sa.from, sa.to);
+                }
             }
         }
     }
 
     private void moveTableauToTableau(int fromIndex, int toIndex) {
+        if (fromIndex < 0 || fromIndex >= tableaus.size() || toIndex < 0 || toIndex >= tableaus.size()) {
+            return;
+        }
         Stack<Card> from = tableaus.get(fromIndex);
-        Stack<Card> to = tableaus.get(toIndex);
         if (from.isEmpty())
             return;
-
-        // Simplified: move single card for now, but ensure face-up logic
-        Card c = from.pop();
-        to.push(c);
-        if (!from.isEmpty())
-            from.peek().setFaceUp(true);
+        if (moveTableauToTableau(fromIndex, from.size() - 1, toIndex)) {
+            if (!from.isEmpty() && !from.peek().isFaceUp()) {
+                from.peek().setFaceUp(true);
+                scoreValue += 5;
+            }
+        }
     }
 
     @Override
@@ -376,6 +388,9 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
             return card.getRank() == Rank.KING;
         }
         Card top = tableau.peek();
+        if (!top.isFaceUp()) {
+            return false;
+        }
         // Alternating color and rank-1
         return isOppositeColor(card, top) &&
                 top.getRank().getValue() == card.getRank().getValue() + 1;
@@ -410,7 +425,8 @@ public class SolitaireRules extends org.jgame.logic.games.AbstractBoardGame {
                 List.of("player"),
                 0,
                 1,
-                org.jgame.logic.engine.GameState.GamePhase.PLAYING,
+                isFinished() ? org.jgame.logic.engine.GameState.GamePhase.FINISHED
+                        : org.jgame.logic.engine.GameState.GamePhase.PLAYING,
                 boardState,
                 java.util.Map.of(),
                 engineActions,

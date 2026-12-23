@@ -36,6 +36,21 @@ public class ChessRules extends AbstractBoardGame {
         this.gameFinished = false;
     }
 
+    @Override
+    public void initialize() {
+        board.reset();
+        currentTurn = ChessPiece.Color.WHITE;
+        gameFinished = false;
+        winner = null;
+        whiteKingMoved = false;
+        blackKingMoved = false;
+        whiteRooksMoved[0] = false;
+        whiteRooksMoved[1] = false;
+        blackRooksMoved[0] = false;
+        blackRooksMoved[1] = false;
+        lastMove = null;
+    }
+
     public void resign() {
         if (!gameFinished) {
             gameFinished = true;
@@ -106,21 +121,7 @@ public class ChessRules extends AbstractBoardGame {
         }
 
         // Reconstruct move with special flags if necessary
-        ChessMove moveToExecute = move;
-        if (piece instanceof King && Math.abs(move.toCol() - move.fromCol()) == 2) {
-            moveToExecute = ChessMove.castling(move.fromRow(), move.fromCol(), move.toRow(), move.toCol());
-        } else if (piece instanceof Pawn) {
-            if (move.toCol() != move.fromCol() && board.isEmpty(move.toRow(), move.toCol())) {
-                moveToExecute = ChessMove.enPassant(move.fromRow(), move.fromCol(), move.toRow(), move.toCol());
-            } else {
-                int promotionRow = (piece.getColor() == ChessPiece.Color.WHITE) ? 0 : 7;
-                if (move.toRow() == promotionRow && move.promotionPiece() == null) {
-                    // Default to Queen if no piece specified
-                    moveToExecute = ChessMove.promotion(move.fromRow(), move.fromCol(), move.toRow(), move.toCol(),
-                            Queen.class);
-                }
-            }
-        }
+        ChessMove moveToExecute = normalizeMove(move, piece);
 
         updateMovementState(moveToExecute, piece);
         board.makeMove(moveToExecute);
@@ -130,6 +131,23 @@ public class ChessRules extends AbstractBoardGame {
         checkGameEnd();
 
         return true;
+    }
+
+    private ChessMove normalizeMove(ChessMove move, ChessPiece piece) {
+        if (piece instanceof King && Math.abs(move.toCol() - move.fromCol()) == 2) {
+            return ChessMove.castling(move.fromRow(), move.fromCol(), move.toRow(), move.toCol());
+        } else if (piece instanceof Pawn) {
+            if (move.toCol() != move.fromCol() && board.isEmpty(move.toRow(), move.toCol())) {
+                return ChessMove.enPassant(move.fromRow(), move.fromCol(), move.toRow(), move.toCol());
+            } else {
+                int promotionRow = (piece.getColor() == ChessPiece.Color.WHITE) ? 0 : 7;
+                if (move.toRow() == promotionRow && move.promotionPiece() == null) {
+                    return ChessMove.promotion(move.fromRow(), move.fromCol(), move.toRow(), move.toCol(),
+                            Queen.class);
+                }
+            }
+        }
+        return move;
     }
 
     private void updateMovementState(ChessMove move, ChessPiece piece) {
@@ -151,6 +169,15 @@ public class ChessRules extends AbstractBoardGame {
                     blackRooksMoved[1] = true;
             }
         }
+        // Also invalidate castling if a rook on its home corner is captured
+        if (move.toRow() == 7 && move.toCol() == 0)
+            whiteRooksMoved[0] = true;
+        else if (move.toRow() == 7 && move.toCol() == 7)
+            whiteRooksMoved[1] = true;
+        else if (move.toRow() == 0 && move.toCol() == 0)
+            blackRooksMoved[0] = true;
+        else if (move.toRow() == 0 && move.toCol() == 7)
+            blackRooksMoved[1] = true;
     }
 
     public boolean isValidMove(ChessMove move) {
@@ -158,23 +185,40 @@ public class ChessRules extends AbstractBoardGame {
         if (piece == null)
             return false;
 
+        // Validate promotion piece if explicitly specified
+        if (move.promotionPiece() != null) {
+            if (!(piece instanceof Pawn)) {
+                return false;
+            }
+            int promotionRow = (piece.getColor() == ChessPiece.Color.WHITE) ? 0 : 7;
+            if (move.toRow() != promotionRow) {
+                return false;
+            }
+            Class<? extends ChessPiece> promo = move.promotionPiece();
+            if (promo != Queen.class && promo != Rook.class && promo != Bishop.class && promo != Knight.class) {
+                return false;
+            }
+        }
+
+        ChessPiece.Color color = piece.getColor();
         boolean baseMoveValid = switch (piece) {
-            case Pawn p -> isValidPawnMove(move, p);
-            case Knight _ -> isValidKnightMove(move);
-            case Bishop _ -> isValidBishopMove(move);
-            case Rook _ -> isValidRookMove(move);
-            case Queen _ -> isValidQueenMove(move);
-            case King _ -> isValidKingMove(move);
+            case Pawn p -> isValidPawnMove(this.board, move, p);
+            case Knight _ -> isValidKnightMove(this.board, move, color);
+            case Bishop _ -> isValidBishopMove(this.board, move, color);
+            case Rook _ -> isValidRookMove(this.board, move, color);
+            case Queen _ -> isValidQueenMove(this.board, move, color);
+            case King _ -> isValidKingMove(this.board, move, color);
         };
 
         if (!baseMoveValid) {
             return false;
         }
 
-        // Check if move leaves current player's king in check
+        // Normalize special move flags (en passant, castling, promotion) before simulating
+        ChessMove normalized = normalizeMove(move, piece);
         ChessBoard tempBoard = board.copy();
-        tempBoard.makeMove(move);
-        return !isInCheck(tempBoard, piece.getColor());
+        tempBoard.makeMove(normalized);
+        return !isInCheck(tempBoard, color);
     }
 
     public boolean isInCheck(ChessPiece.Color color) {
@@ -209,6 +253,11 @@ public class ChessRules extends AbstractBoardGame {
                 if (p != null && p.getColor() == attackerColor) {
                     if (p instanceof Pawn) {
                         if (isPawnAttacking(board, r, c, row, col, attackerColor)) {
+                            return true;
+                        }
+                    } else if (p instanceof King) {
+                        // Kings only attack adjacent squares (never via castling)
+                        if (Math.abs(r - row) <= 1 && Math.abs(c - col) <= 1) {
                             return true;
                         }
                     } else {
@@ -349,15 +398,12 @@ public class ChessRules extends AbstractBoardGame {
     }
 
     private boolean isValidCastlingMove(ChessBoard board, ChessMove move, ChessPiece.Color color) {
-        if (isInCheck(board, color))
-            return false;
-
         boolean moved = (color == ChessPiece.Color.WHITE) ? whiteKingMoved : blackKingMoved;
         if (moved)
             return false;
 
         int row = (color == ChessPiece.Color.WHITE) ? 7 : 0;
-        if (move.toRow() != row)
+        if (move.fromRow() != row || move.fromCol() != 4 || move.toRow() != row)
             return false;
 
         boolean kingside = move.toCol() > move.fromCol();
@@ -366,6 +412,14 @@ public class ChessRules extends AbstractBoardGame {
                 : blackRooksMoved[kingside ? 1 : 0];
 
         if (rookMoved)
+            return false;
+
+        // Verify an unmoved rook of the same color is actually on the corner square
+        ChessPiece rook = board.getPiece(row, rookCol);
+        if (!(rook instanceof Rook) || rook.getColor() != color)
+            return false;
+
+        if (isInCheck(board, color))
             return false;
 
         // Check path is clear
@@ -458,18 +512,23 @@ public class ChessRules extends AbstractBoardGame {
             }
         }
 
+        int turnIndex = currentTurn == ChessPiece.Color.WHITE ? 0 : 1;
+        List<GameAction> available = turnIndex < getPlayers().size()
+                ? getLegalActions(getPlayers().get(turnIndex)).stream()
+                        .map(a -> (GameAction) a)
+                        .collect(Collectors.toList())
+                : List.of();
+
         return new GameState(
                 "chess",
                 UUID.randomUUID().toString(),
                 playerIds,
-                currentTurn == ChessPiece.Color.WHITE ? 0 : 1,
+                turnIndex,
                 0, // Turn number not strictly tracked yet
                 gameFinished ? GameState.GamePhase.FINISHED : GameState.GamePhase.PLAYING,
                 boardState,
-                Map.of(),
-                getLegalActions(getPlayers().get(currentTurn == ChessPiece.Color.WHITE ? 0 : 1)).stream()
-                        .map(a -> (GameAction) a)
-                        .collect(Collectors.toList()),
+                Map.of("inCheck", isInCheck(currentTurn)),
+                available,
                 List.of(),
                 Instant.now(),
                 Instant.now());

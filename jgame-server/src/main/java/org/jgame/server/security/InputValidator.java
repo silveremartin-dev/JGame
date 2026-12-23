@@ -23,6 +23,7 @@
  */
 package org.jgame.server.security;
 
+import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 /**
@@ -36,9 +37,9 @@ public final class InputValidator {
     // Username: 3-32 chars, alphanumeric and underscores only
     private static final Pattern USERNAME_PATTERN = Pattern.compile("^[a-zA-Z0-9_]{3,32}$");
 
-    // Password: 8-128 chars
+    // Password: 8-72 UTF-8 bytes (BCrypt limit)
     private static final int MIN_PASSWORD_LENGTH = 8;
-    private static final int MAX_PASSWORD_LENGTH = 128;
+    private static final int MAX_PASSWORD_BYTES = 72;
 
     // Email: basic pattern
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
@@ -83,8 +84,8 @@ public final class InputValidator {
         if (password.length() < MIN_PASSWORD_LENGTH) {
             return ValidationResult.error("Password must be at least " + MIN_PASSWORD_LENGTH + " characters");
         }
-        if (password.length() > MAX_PASSWORD_LENGTH) {
-            return ValidationResult.error("Password is too long");
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            return ValidationResult.error("Password is too long (max " + MAX_PASSWORD_BYTES + " bytes)");
         }
 
         // Check complexity (at least one letter and one number)
